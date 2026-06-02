@@ -1,6 +1,7 @@
 /.yardoc/
 /.ruby-lsp/
-.claude/
+/.claude/
+/.antigravitycli
 /doc/
 /pkg/
 /tmp/

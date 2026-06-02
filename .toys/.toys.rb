@@ -2,7 +2,7 @@
 
 expand :clean do |t|
   t.paths = :gitignore
-  t.preserve = [".claude/plans", ".claude/settings.local.json"]
+  t.preserve = [".claude", ".antigravitycli"]
 end
 
 expand :minitest, libs: ["lib", "test"], bundler: true
