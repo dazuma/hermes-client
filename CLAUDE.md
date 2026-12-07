@@ -144,3 +144,17 @@ Key facts the client must accommodate:
   - `POST /v1/runs` — long-form streaming runs; returns a `run_id` for progress tracking.
   - `GET /v1/models`, `GET /v1/capabilities` — discovery (advertised models, feature support).
 - **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over the `http` connection. Chat completions emit custom `hermes.tool.progress` events for tool execution; the Responses API uses OpenAI-style event types (`function_call`, `function_call_output`, etc.).
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown under the gitignored `.scratch/` by default; selected issues are promoted to GitHub Issues (`dazuma/hermes-client`) on request, and the local file is deleted. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`): a `Status:` line locally, a label on GitHub. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root (created lazily). See `docs/agents/domain.md`.
