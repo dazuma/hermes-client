@@ -9,18 +9,24 @@ wire**. `DESIGN.md` describes **how the client wraps it** (resource methods,
 entity classes, return values). Wire facts live *here* and are cross-referenced
 from `DESIGN.md`; don't duplicate them back.
 
-**Sources & confidence.** Unless a statement is marked **(unverified)**, it
-reflects the published docs and/or direct evidence — live probing of the
-`hermes-test` profile via `toys gateway`, and/or the gateway source at
-`gateway/platforms/api_server.py`. Dates are given only where a finding is
-recent or notably tentative.
+**Sources & confidence.** Unless a statement is marked **(unverified)** or
+**(source-derived)**, it was confirmed by live probing of the `hermes-test`
+profile via `toys gateway`. **(source-derived)** means it was read from the
+gateway source (`gateway/platforms/api_server*.py`, `cron/`, `approval/`) but
+not exercised live.
 - Published docs: <https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server> (snapshot 2026-05-20; thin — endpoints + prose, almost no field schemas).
-- Last live probe: 2026-05-25 (`hermes-test`, a real `gemini-flash-lite` model).
+- **Last full reverification: 2026-12-06** against Hermes Agent **v0.23.6**
+  (`hermes-test` running `claude-sonnet-5-5` via the `anthropic` provider). The
+  previous verification (2026-05-25) predates a large server refactor: the
+  **session-authority** path now handles every `/v1/runs` call, chat/Responses
+  idempotency is durable, and the approval protocol changed. Anything carried
+  over from the old reference has been re-checked.
 - **Prior-context fields are verified by token accounting**, not content recall:
   the gateway's persistent memory leaks facts across runs regardless of chaining,
   so "did it remember X?" is unreliable; a loaded context instead shows up as a
-  rise in `usage.input_tokens` over the trivial-run baseline (~14010 on this
-  profile — profile/prompt-specific, so compare deltas, not absolutes).
+  rise in `usage.input_tokens` over the trivial-run baseline (~15540 on this
+  profile as of 2026-12-06 — profile/model-specific, so compare deltas, not
+  absolutes).
 
 ---
 
@@ -29,13 +35,13 @@ recent or notably tentative.
 ### Overview & enabling
 
 The API server exposes hermes-agent as an **OpenAI-compatible HTTP endpoint**:
-any frontend that speaks the OpenAI format can use it as a backend. Started with
-`hermes gateway`; listens on `http://127.0.0.1:8642` by default. Enable it in
-`~/.hermes/.env`:
+any frontend that speaks the OpenAI format can use it as a backend. Listens on
+`http://127.0.0.1:8642` by default. Enable it in the profile's `.env` /
+`config.yaml`:
 
 ```
 API_SERVER_ENABLED=true
-API_SERVER_KEY=change-me-local-dev
+API_SERVER_KEY=<at least 16 chars, not a placeholder>
 API_SERVER_CORS_ORIGINS=http://localhost:3000  # optional
 ```
 
@@ -45,25 +51,48 @@ server-side Hermes agent and executes tools on the API-server host. So
 `chat`/`responses`/`runs` make real LLM calls (latency, cost); discovery and
 health are cheap and offline-friendly.
 
+### One gateway per host (operational)
+
+As of v0.23, Hermes runs **one gateway per host**, launched from the `default`
+profile, which serves other profiles via multiplexing under a `/p/<profile>/`
+path prefix (`gateway.multiplex_profiles`; every route is mirrored there).
+`hermes -p <non-default-profile> gateway run` **refuses to start** ("Profile
+'hermes-test' does not get a gateway of its own") unless given **`--force`**,
+which starts a standalone gateway serving only that profile. `toys gateway start
+--force` passes it through. A standalone gateway also refuses if another gateway
+already owns the host.
+
 ### Authentication
 
 - Bearer token via `Authorization: Bearer <token>`; configured server-side as
-  `API_SERVER_KEY`. Required for non-loopback addresses.
-- Missing/invalid token → `401` with `code: "invalid_api_key"` (see Error model).
+  `API_SERVER_KEY`.
+- **The key is mandatory, even on loopback** (source-derived): the server
+  refuses to start without one, or with a placeholder or one shorter than 16
+  chars (fatal, non-retryable `api_server_key_invalid`). So every reachable
+  server requires auth, and `/v1/capabilities` reports `auth.required: true`.
+- Missing/invalid token → `401` with `type: "gateway_auth_error"`, `code:
+  "gateway_auth_failed"` (see Error model). The old `invalid_api_key` code is gone.
 
 ### Configuration variables (server-side env)
 
 These are server settings, not client config, but they pin the defaults the
-client must match (port 8642, bearer auth, advertised model name).
+client must match (port 8642, bearer auth, advertised model name). Values in
+`config.yaml` under `platforms.api_server` take precedence over the env vars
+(source-derived).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `API_SERVER_ENABLED` | false | Enable the server |
 | `API_SERVER_PORT` | 8642 | HTTP port |
 | `API_SERVER_HOST` | 127.0.0.1 | Bind address |
-| `API_SERVER_KEY` | (none) | Bearer token |
-| `API_SERVER_CORS_ORIGINS` | (none) | Browser origin allowlist |
+| `API_SERVER_KEY` | (none — required) | Bearer token (≥ 16 chars) |
+| `API_SERVER_CORS_ORIGINS` | (none) | Browser origin allowlist (`*` accepted) |
 | `API_SERVER_MODEL_NAME` | (profile name) | Advertised model name |
+
+Other server knobs that affect the wire (config.yaml, source-derived):
+`model_routes` (extra advertised model aliases), `direct_model_requests`
+(default false; honor a bare `model`), `tool_progress_events` (default true),
+`gateway.api_server.max_concurrent_runs`.
 
 ---
 
@@ -73,32 +102,42 @@ client must match (port 8642, bearer auth, advertised model name).
 
 Non-2xx responses carry **three different envelope shapes** depending on which
 layer rejected the request. A client error-mapper must tolerate all three and
-**key the error class off HTTP status, not the body** (`type` is not a reliable
-discriminator — it is `invalid_request_error` for nearly everything, including
-`401`).
+**key the error class off HTTP status, not the body**.
 
-**1. `/v1` application errors — nested OpenAI-style JSON.** Auth failures, body
-validation, and missing resources on the `/v1` surface:
+**1. `/v1` application errors — nested OpenAI-style JSON.**
 
 ```json
 { "error": { "message": "…", "type": "invalid_request_error", "param": null, "code": null } }
 ```
 
-`message` and `type` are always present; `param` and `code` may be `null` or
-omitted entirely. Treat them as best-effort. Observed cases:
+`message` and `type` are always present. `param` and `code` are present (often
+`null`) on most errors but **omitted** on some 400s (e.g. chat's "Missing or
+invalid 'messages' field", Responses' "Invalid JSON in request body"). Treat them
+as best-effort. Observed cases:
 
-| Status | `code` | Trigger |
-|--------|--------|---------|
-| `401` | `invalid_api_key` | Missing or wrong bearer token (`"Invalid API key"`). |
-| `400` | `null`/absent | Missing/invalid body field — e.g. `"Missing 'input' field"`, `"'input' must be a string or array"`, `"Missing or invalid 'messages' field"`, `"Invalid JSON in request body"`. |
-| `404` | `null` | `GET /v1/responses/{bad}` → `"Response not found: …"`. |
-| `404` | `run_not_found` | Unknown/evicted run on any `/v1/runs/{id}*` route (existence is checked **before** the body, so a bad `run_id` 404s regardless of body). |
-| `404` | `null` | `POST /v1/responses` with an unknown `previous_response_id` → `"Previous response not found: …"`. |
-| `400` | `invalid_approval_choice` | `POST /v1/runs/{id}/approval` with a bad/absent `choice`. |
-| `400` | `null` | `POST /v1/runs` with non-array `conversation_history`. |
+| Status | `type` / `code` | Trigger |
+|--------|-----------------|---------|
+| `401` | `gateway_auth_error` / `gateway_auth_failed` | Missing or wrong bearer token: `"Invalid gateway API key (API_SERVER_KEY)"`. **No `param` key.** Same envelope on `/api/jobs`. |
+| `400` | `invalid_request_error` / `null`/absent | Body validation, e.g. `"Missing 'input' field"`, `"'input' must be a string or array"`, `"Missing or invalid 'messages' field"`, `"Invalid JSON in request body"`, `"Cannot use both 'conversation' and 'previous_response_id'"`, `"'conversation_history' must be an array of message objects"`, `"conversation_history[0] must have 'role' and 'content' fields"`, `"No user message found in input"` (source-derived). |
+| `404` | `null` | `GET`/`DELETE /v1/responses/{bad}`: `"Response not found: …"`. |
+| `404` | `null` | `POST /v1/responses` with an unknown `previous_response_id`: `"Previous response not found: …"`. |
+| `404` | `run_not_found` | Unknown or evicted run on any `/v1/runs/{id}*` route: `"Run not found: …"`. Existence is checked **before** the body. |
+| `400` | `invalid_params` | Run approval/clarify with a malformed body or bad `choice` (message is also `"invalid_params"`). |
+| `409` | `stale_generation`, `approval_not_pending`, `unknown_execution`, `admission_conflict`, … | Run-control and admission refusals. **Message equals the code.** |
+| `409` | `admission_conflict` | Chat/Responses `Idempotency-Key` reused with a different payload. |
+| `409` | `idempotency_key_conflict` | `/v1/runs` `Idempotency-Key` reused with a different payload: `"Idempotency-Key was already used with a different request payload"`. |
+| `400` | `invalid_idempotency_key` | `Idempotency-Key` not 1–255 visible ASCII chars. |
 
-**2. Jobs business errors — FLAT string JSON.** The `/api/jobs` handlers (below
-the auth middleware) return a bare-string envelope — **no `type`/`code`/`param`**:
+Other statuses and codes (source-derived): `413 body_too_large`; `429
+rate_limit_exceeded` with `Retry-After: 1` (concurrent-run cap); `503
+gateway_draining`, `config_backend_unavailable`, `storage_unavailable`,
+`runtime_draining`, `chain_moved` (with `Retry-After`), and `admission_queued`
+(with `x-should-retry: false`); `502` (`server_error` / `agent_incomplete`) when
+a non-streaming chat turn fails hard, with `error.hermes: {completed, partial,
+failed}`.
+
+**2. Jobs business errors — FLAT string JSON.** The `/api/jobs` handlers return
+a bare-string envelope — **no `type`/`code`/`param`**:
 
 ```json
 { "error": "Job not found" }
@@ -110,17 +149,17 @@ the auth middleware) return a bare-string envelope — **no `type`/`code`/`param
 | `404` | `"Job not found"` | well-formed but unknown id (GET / run / etc.). |
 | `400` | `"Name is required"` | create with no `name` (validated **first**). |
 | `400` | `"Schedule is required"` | create with `name` but no `schedule`. |
-| `500` | `"Invalid schedule '…'. Use:\n  - Duration: '30m', …"` | unparseable `schedule` — note **500**, not 400; it is still a user-input rejection, not a server fault. The message lists the accepted syntaxes. |
+| `400` | `"Invalid schedule '…'. Use:\n  - Interval: …"` | unparseable `schedule` on create **or PATCH**. Was `500` before v0.23. The message lists the accepted syntaxes. |
+| `400` | `"Name must be ≤ 200 characters"`, `"Prompt must be ≤ 5000 characters"`, `"Repeat must be a positive integer"`, `"No valid fields to update"`, `"<Field> must be a string"` | Further validation (source-derived). |
+| `500` | redacted exception text | e.g. `/run` on a completed job (source-derived). |
 
-> Jobs **auth** (`401`) is the exception: it is enforced by middleware *above*
-> the jobs handler, so it uses the **nested `/v1`-style** envelope
-> (`{"error":{"message":"Invalid API key",…,"code":"invalid_api_key"}}`), not the
-> flat shape. So `401` parses with the nested parser everywhere.
+> Jobs **auth** (`401`) is enforced above the jobs handler, so it uses the
+> **nested** `gateway_auth_failed` envelope, not the flat shape.
 
 So message extraction must accept **either** a nested `error.message` **or** a
 flat string `error`.
 
-**3. Router/framework errors — bare text, not JSON.** Below the application:
+**3. Router/framework errors — bare text, not JSON.**
 
 - `404: Not Found` — unrouted path.
 - `405: Method Not Allowed` — wrong method on a real route.
@@ -130,83 +169,109 @@ Parse defensively and fall back to the raw body for these.
 ### Streaming transport (SSE framing)
 
 All streaming is Server-Sent Events, but the three streaming endpoints frame
-events **differently** — the client's stream parser must branch by endpoint:
+events **differently**, so the client's stream parser must branch by endpoint:
 
-| Endpoint | SSE `event:` line? | Type carried in | Terminator |
-|----------|--------------------|-----------------|------------|
-| Chat completions | No (except the one named `hermes.tool.progress` frame) | n/a — frames are `chat.completion.chunk` objects | literal `data: [DONE]` |
-| Responses | No | a `type` field in each `data:` payload (+ 0-based `sequence_number`) | none — stream ends after `response.completed` |
-| Runs events | No | an `"event"` string field in each `data:` payload | none — stream ends after the terminal frame |
+| Endpoint | SSE `event:` line? | Type carried in | Other lines | Terminator |
+|----------|--------------------|-----------------|-------------|------------|
+| Chat completions | No, except named Hermes frames (`hermes.tool.progress`; source-derived: `hermes.status`, `approval.request`) | n/a — frames are `chat.completion.chunk` objects | `: keepalive` comments (source-derived) | literal `data: [DONE]` |
+| Responses | **Yes** — `event: <type>` on every frame (new in v0.23) | also a `type` field in each `data:` payload (+ 0-based `sequence_number`) | `: keepalive` comments (source-derived) | none — stream ends after the terminal event |
+| Runs events | No | an `"event"` string field in each `data:` payload | **`id: <seq>`** on every frame; `: open` first, `: stream closed` last, `: keepalive` | none — stream ends after the terminal frame |
 
 Per-endpoint event catalogs are in each endpoint's section below.
 
 ### Idempotency-Key
 
-`Idempotency-Key` request header for safe retries of mutating calls. Verified
-from source + probing (2026-05-25):
+`Idempotency-Key` request header for safe retries. Behavior changed
+substantially in v0.23: it is now **durable** and honored on **runs** too.
 
-- **Honored on exactly two operations:** **non-streaming** `POST /v1/chat/completions`
-  and **non-streaming** `POST /v1/responses`. The **streaming** variants of both,
-  **all** `/v1/runs*`, and **every** `/api/jobs` mutation **ignore** it (streaming
-  returns before the check; runs/jobs handlers never read it — two `/v1/runs`
-  with the same key returned different `run_id`s).
-- Impl is an in-memory `_IdempotencyCache`: TTL **300 s**, max **1000** entries,
-  LRU. Key = the header value **alone**, plus a sha256 **fingerprint** of a body
-  subset (chat: `model, messages, tools, tool_choice, stream`; responses: `input,
-  instructions, previous_response_id, conversation, model, tools`).
-- **Hit** (same key + matching fingerprint): cached agent result returned without
-  re-running the model (~2–3 ms vs ~1.3–2.2 s).
-- **Same key, different fingerprint:** silently **recomputes and overwrites** the
-  entry (no 409/422; last-write-wins, one entry per key).
-- Concurrent in-flight requests with the same (key, fingerprint) **coalesce** onto
-  one computation.
-- **No replay signal of any kind.** Same HTTP status (200), no `Idempotency-*`
-  header, no body marker. Only the agent `(result, usage)` is memoized — the `id`
-  (`chatcmpl-…`/`resp_…`) is regenerated and `created`/`created_at` is per-call,
-  so they differ on a replay (but also on any recompute — they are fresh values,
-  not a dedup indicator). A caller **cannot detect** a cache hit from the response.
+- **Validation:** must be 1–255 visible ASCII chars, else `400
+  invalid_idempotency_key`.
+- **Scope:** keys are namespaced per (profile, server API key) and per route
+  (source-derived), so the same key on chat and on Responses does not collide.
+
+**Chat completions** (`POST /v1/chat/completions`):
+- Same key + same payload → **cached result**, no model call (~6 ms vs ~1.5 s).
+  The `id` (`chatcmpl-…`) and `created` are **regenerated** on the replay, and
+  there is **no replay header**, so a caller cannot detect a cache hit.
+- Same key + different payload → **`409 admission_conflict`**. It is no longer
+  last-write-wins.
+- Fingerprint fields (source-derived): `model, provider, model_options, messages,
+  tools, tool_choice, stream, hermes_notification_category`.
+
+**Responses** (`POST /v1/responses`):
+- Same key + same payload → the **identical stored response** (same `id`, same
+  `created_at`) with no model call (~3 ms). Streaming and non-streaming **share
+  one record**: a streaming request with a key already used non-streaming
+  replays the recorded response as SSE frames (same id).
+- Same key + different payload → **`409 admission_conflict`**.
+- A keyed response's `message` output item carries an `id` (`msg_…`); unkeyed
+  ones don't (see Representation differences).
+- A key stays spent even after the response is deleted or evicted
+  (source-derived). Fingerprint fields: `input, instructions,
+  previous_response_id, conversation, conversation_history, model, provider,
+  model_options, tools`, plus `truncation` if sent.
+- Still no replay header or body marker.
+
+**Runs** (`POST /v1/runs`) — advertised as `features.runs_idempotency:
+{supported: true, durable: true, retention_seconds: 86400}`:
+- Same key + same body → **`202`** with the **original** `run_id`, its
+  **current** status, `"replayed": true`, and response header
+  **`Idempotency-Replayed: true`**. This is the one endpoint with a replay signal.
+- Same key + different body → **`409 idempotency_key_conflict`**.
+- Stored in sqlite (`runs_idempotency.db`), so it survives restarts; retention
+  24 h. A key whose admission was refused is forgotten (source-derived).
+
+**Jobs:** every `/api/jobs` mutation ignores the header (source-derived).
 
 ### Session & memory headers
 
 Two optional request headers, advertised in `/v1/capabilities`
-(`session_continuity_header` / `session_key_header`). Both are **independent**
-(send either, both, or neither) and both **require API-key auth** — an
-unauthenticated client on a local server cannot use them (→ `403`).
+(`session_continuity_header` / `session_key_header`). Both are **independent**.
 
 | Header | Meaning |
 |--------|---------|
-| `X-Hermes-Session-Id` | Continues an existing short-term transcript. On chat, history is loaded from `state.db` for that id instead of from the request body. Rotates when the caller starts a new transcript (`/new` semantics). |
-| `X-Hermes-Session-Key` | Stable per-channel identifier that scopes **long-term memory** (e.g. Honcho) **across** transcripts. Max **256** chars. |
+| `X-Hermes-Session-Id` | Continues an existing short-term transcript. On chat, history is loaded from `state.db` for that id instead of from the request body. |
+| `X-Hermes-Session-Key` | Stable per-channel identifier that names a **conversation** and scopes **long-term memory** across transcripts. Max **256** chars. |
 
-Validation (when a header is honored): no API key configured → `403`; control
-chars (`\r`/`\n`/`\0`) → `400` (`"Invalid session ID"` / `"Invalid session key"`);
-over-length key → `400` (`"Session key too long"`).
+Validation (source-derived): control chars (`\r`/`\n`/`\0`) → `400` (`"Invalid
+session ID"` / `"Invalid session key"`); over-length → `400` (`"Session ID too
+long"` / `"Session key too long"`). The old `403` "requires API key
+authentication" path is unreachable now that a key is mandatory.
 
-Observed request/response behavior:
+Request/response behavior:
 
 - **`POST /v1/chat/completions`** honors **both** on the request. With no
-  `X-Hermes-Session-Id`, the server derives a stable session id from a fingerprint
-  of (system prompt + first user message), so consecutive turns of one frontend
-  conversation map to one session.
-- **`POST /v1/responses`** chains via `previous_response_id`/`conversation`, not
-  these headers — sending `X-Hermes-Session-Id` has **no observable continuation
-  effect**.
-- **Both** POST endpoints **return** the headers on the response (including SSE):
+  `X-Hermes-Session-Id`, the server derives a stable id `api-<16 hex>` from a
+  fingerprint of (system prompt + first user message), so consecutive turns of
+  one frontend conversation map to one session.
+- **`POST /v1/responses`** chains via `previous_response_id`/`conversation`.
+  `X-Hermes-Session-Id` has no request-side effect, but **`X-Hermes-Session-Key`
+  is now honored** — it selects or binds the declared conversation's session
+  (source-derived).
+- **`POST /v1/runs`**: an `X-Hermes-Session-Key` selects that conversation's
+  session when no `session_id` is given, and is echoed on the response
+  (source-derived).
+- **Chat and Responses** return the headers on the response (including SSE):
   `X-Hermes-Session-Id` is **always present** (server-generated when none was
-  sent); `X-Hermes-Session-Key` comes back **only when one was sent**.
+  sent; a UUID or `response-<hex>` on Responses); `X-Hermes-Session-Key` comes
+  back **only when one was sent**. Header-name casing varies (`X-Hermes-Session-ID`
+  on SSE responses), so match case-insensitively.
 - **`GET /v1/responses/{id}`** returns **neither**.
-
-API-server sessions persist to `state.db`, so they appear in `hermes sessions list`
-alongside CLI/gateway ones.
 
 ### Security & CORS headers
 
-- Security response headers: `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`.
-- CORS is **disabled by default**; origins must be explicitly allowlisted
-  (`API_SERVER_CORS_ORIGINS`). Allowed request headers:
-  `Authorization, Content-Type, Idempotency-Key`. Preflight uses
-  `Access-Control-Max-Age: 600`.
+- Security response headers on every response: `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains`,
+  `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
+  `X-XSS-Protection: 0`.
+- CORS is **disabled by default** (`features.cors: false`); origins must be
+  explicitly allowlisted (`API_SERVER_CORS_ORIGINS`). Source-derived details:
+  allowed request headers are `Authorization, Content-Type, Idempotency-Key,
+  X-Hermes-Session-Id` (**not** `X-Hermes-Session-Key`); allowed methods `GET,
+  POST, DELETE, OPTIONS` (no `PATCH`); preflight `Access-Control-Max-Age: 600`;
+  a disallowed `Origin` gets `403` on any request.
 
 ---
 
@@ -216,28 +281,28 @@ alongside CLI/gateway ones.
 
 Cheap, offline-friendly (no LLM call).
 
-**`GET /v1/models`** — lists the agent as one model; `id` is the profile name
+**`GET /v1/models`** — lists the agent as a model; `id` is the profile name
 (overridable via `API_SERVER_MODEL_NAME`):
 
 ```json
 {
   "object": "list",
   "data": [
-    { "id": "hermes-test", "object": "model", "created": 1779731115,
+    { "id": "hermes-test", "object": "model", "created": 1796608716,
       "owned_by": "hermes", "permission": [], "root": "hermes-test", "parent": null }
   ]
 }
 ```
 
-The envelope is **hardcoded server-side** to this single model — never paginated,
-never more than one entry — and `permission` is a **literal empty `[]`** (never
-populated, so its element shape is undiscoverable here). The `logprobs: []` arrays
-in chat/Responses output are likewise hardcoded empty (the server reads no
-`logprobs`/`top_logprobs` request param). Treat both as structurally always-empty.
+Never paginated. With no `model_routes` configured it is exactly one entry. Each
+configured `model_routes` alias adds an entry with `root` = the resolved model
+and `parent` = the primary id (source-derived). `permission` is a **literal empty
+`[]`** (never populated). The `logprobs: []` arrays in chat/Responses output are
+likewise hardcoded empty (the server reads no `logprobs`/`top_logprobs` param).
 
 **`GET /v1/capabilities`** — machine-readable feature description. The `endpoints`
 map and `features` flags are the authoritative source for what this server
-build supports. **Jobs are not listed here** (see Jobs API). Full observed body:
+build supports. Observed body (v0.23.6):
 
 ```json
 {
@@ -257,109 +322,196 @@ build supports. **Jobs are not listed here** (see Jobs API). Full observed body:
     "responses_api": true,
     "responses_streaming": true,
     "run_submission": true,
+    "runs_idempotency": { "supported": true, "durable": true, "retention_seconds": 86400 },
     "run_status": true,
     "run_events_sse": true,
     "run_stop": true,
+    "run_steer": true,
     "run_approval_response": true,
     "tool_progress_events": true,
     "approval_events": true,
+    "session_resources": true,
+    "model_options": true,
+    "session_chat": true,
+    "session_chat_streaming": true,
+    "session_fork": true,
+    "session_model_lock": true,
+    "reasoning_streaming": true,
+    "admin_config_rw": false,
+    "jobs_admin": false,
+    "memory_write_api": false,
+    "skills_api": true,
+    "audio_api": false,
+    "realtime_voice": false,
     "session_continuity_header": "X-Hermes-Session-Id",
     "session_key_header": "X-Hermes-Session-Key",
+    "run_unknown_resolution": true,
     "cors": false
   },
   "endpoints": {
-    "health":           { "method": "GET",  "path": "/health" },
-    "health_detailed":  { "method": "GET",  "path": "/health/detailed" },
-    "models":           { "method": "GET",  "path": "/v1/models" },
-    "chat_completions": { "method": "POST", "path": "/v1/chat/completions" },
-    "responses":        { "method": "POST", "path": "/v1/responses" },
-    "runs":             { "method": "POST", "path": "/v1/runs" },
-    "run_status":       { "method": "GET",  "path": "/v1/runs/{run_id}" },
-    "run_events":       { "method": "GET",  "path": "/v1/runs/{run_id}/events" },
-    "run_approval":     { "method": "POST", "path": "/v1/runs/{run_id}/approval" },
-    "run_stop":         { "method": "POST", "path": "/v1/runs/{run_id}/stop" }
+    "health":                 { "method": "GET",    "path": "/health" },
+    "health_detailed":        { "method": "GET",    "path": "/health/detailed" },
+    "models":                 { "method": "GET",    "path": "/v1/models" },
+    "model_options":          { "method": "GET",    "path": "/api/model/options" },
+    "chat_completions":       { "method": "POST",   "path": "/v1/chat/completions" },
+    "responses":              { "method": "POST",   "path": "/v1/responses" },
+    "runs":                   { "method": "POST",   "path": "/v1/runs" },
+    "run_status":             { "method": "GET",    "path": "/v1/runs/{run_id}" },
+    "run_events":             { "method": "GET",    "path": "/v1/runs/{run_id}/events" },
+    "run_approval":           { "method": "POST",   "path": "/v1/runs/{run_id}/approval" },
+    "run_steer":              { "method": "POST",   "path": "/v1/runs/{run_id}/steer" },
+    "run_unknown_resolution": { "method": "POST",   "path": "/v1/runs/{run_id}/resolve-unknown" },
+    "run_stop":               { "method": "POST",   "path": "/v1/runs/{run_id}/stop" },
+    "skills":                 { "method": "GET",    "path": "/v1/skills" },
+    "toolsets":               { "method": "GET",    "path": "/v1/toolsets" },
+    "sessions":               { "method": "GET",    "path": "/api/sessions" },
+    "session_create":         { "method": "POST",   "path": "/api/sessions" },
+    "session":                { "method": "GET",    "path": "/api/sessions/{session_id}" },
+    "session_update":         { "method": "PATCH",  "path": "/api/sessions/{session_id}" },
+    "session_delete":         { "method": "DELETE", "path": "/api/sessions/{session_id}" },
+    "session_messages":       { "method": "GET",    "path": "/api/sessions/{session_id}/messages" },
+    "session_fork":           { "method": "POST",   "path": "/api/sessions/{session_id}/fork" },
+    "session_chat":           { "method": "POST",   "path": "/api/sessions/{session_id}/chat" },
+    "session_chat_stream":    { "method": "POST",   "path": "/api/sessions/{session_id}/chat/stream" },
+    "session_model_lock":     { "method": "POST",   "path": "/api/sessions/{session_id}/model" }
   }
 }
 ```
 
+Notes:
+- **Jobs are still not listed** in `endpoints`. `features.jobs_admin: false`
+  notwithstanding, `/api/jobs` works with the API key (see Jobs API).
+- `POST /v1/runs/{run_id}/clarify` exists but is **not** advertised.
+- `GET /v1/health` is an undocumented alias of `/health`.
+- New, **not yet captured** in this reference: the `/api/sessions*` resources,
+  `/v1/skills`, `/v1/toolsets`, `/api/model/options`, and `/v1/room-members/*`.
+
 ### Health — `GET /health`, `GET /health/detailed`
 
-At the **root**, not under `/v1`. Cheap, offline-friendly.
+At the **root**, not under `/v1` (`/v1/health` also works). Cheap,
+offline-friendly.
 
 ```json
 // GET /health
-{ "status": "ok", "platform": "hermes-agent" }
+{ "status": "ok", "platform": "hermes-agent", "version": "0.23.6" }
 ```
 
+`GET /health/detailed` is now much richer. Abridged:
+
 ```json
-// GET /health/detailed
 {
   "status": "ok",
+  "readiness": {
+    "status": "ok",
+    "checks": {
+      "state_db": { "status": "ok" }, "session_store": { "status": "ok" },
+      "config": { "status": "ok" }, "model": { "status": "ok" },
+      "disk": { "status": "ok", "used_percent": 80.0, "free_bytes": 398054875136 },
+      "gateway": { "status": "ok", "state": "running", "connected_platforms": 1, "platforms": 1 },
+      "background_queues": { "status": "ok", "active_api_runs": 0, "process_completions": 0, "active_delegations": 0 }
+    }
+  },
   "platform": "hermes-agent",
+  "version": "0.23.6",
   "gateway_state": "running",
   "platforms": {
-    "api_server": { "state": "connected", "error_code": null,
-                    "error_message": null, "updated_at": "2026-05-25T17:45:06.721064+00:00" }
+    "api_server": {
+      "state": "connected", "error_code": null, "error_message": null,
+      "updated_at": "2026-12-07T01:58:28.760938+00:00",
+      "writer_pid": 76816, "writer_start_time": 179660870565,
+      "needs_attention": false, "retrying_since": null,
+      "listener_base": "http://127.0.0.1:10099",
+      "metrics": { "host": "127.0.0.1", "port": 10099, "active_runs": 0, "stored_runs": 0,
+                   "last_request_at": null, "last_heartbeat": "…",
+                   "metrics_today": { "day": "2026-12-07", "requests": 0, "messages": 0,
+                                      "tokens": 0, "latency_p95_ms": null } }
+    }
   },
+  "api_server": { "…": "same object as platforms.api_server.metrics" },
+  "metrics_today": { "…": "…" },
+  "last_heartbeat": "2026-12-07T01:58:36.578973+00:00",
   "active_agents": 0,
+  "gateway_busy": false,
+  "gateway_drainable": true,
   "exit_reason": null,
-  "updated_at": "2026-05-25T17:45:06.721394+00:00",
-  "pid": 98928
+  "updated_at": "2026-12-07T01:58:30.249297+00:00",
+  "pid": 76816
 }
 ```
+
+The fields the old reference listed (`status`, `platform`, `gateway_state`,
+`platforms.api_server.{state,error_code,error_message,updated_at}`,
+`active_agents`, `exit_reason`, `updated_at`, `pid`) are all still present.
 
 ### Chat Completions — `POST /v1/chat/completions`
 
 Standard OpenAI Chat Completions; **stateless** by default (opt-in continuity via
 the session headers above).
 
-**Request fields** (the agent's actual model is server-side, so most OpenAI knobs
-are cosmetic):
+**Request fields:**
 
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
 | `messages` | array | required | OpenAI messages. Inline images via `image_url` content parts (`http(s)` or `data:image/…` base64 URLs). |
 | `stream` | boolean | optional | `true` → SSE (see below). Default false. |
-| `model` | string | optional | Cosmetic; the server uses its configured model. |
+| `model` | string | optional | **No longer purely cosmetic** (source-derived): a `model_routes` alias selects that route; a bare model name is honored only with `direct_model_requests`; otherwise ignored. |
+| `provider` | string | optional | New (source-derived). Selects a configured provider for the turn. |
+| `model_options` | object | optional | New (source-derived). `reasoning`, `reasoning_effort`, `service_tier`, `fast`. |
+| `metadata` | object | optional | New (source-derived). Passed through as relay metadata. |
 | `tools` / `tool_choice` | — | optional | Accepted (part of the idempotency fingerprint); tools execute server-side regardless. |
-| `n` | int | optional | **Ignored** — the server always returns a single `choices[0]` (probed 2026-05-24: `n` up to 5, deterministic *and* high-temp creative prompts, never produced `index > 0`). |
+| `n` | int | optional | **Ignored** — the server always returns a single `choices[0]` (source-confirmed 2026-12-06: never read). |
 
-Honors `Idempotency-Key` (non-streaming) and the session headers.
+Honors `Idempotency-Key` and the session headers.
 
-**Non-streaming response** — standard `chat.completion`, **always one choice**
-(see `n`). Note `usage` uses `prompt_tokens`/`completion_tokens` (**contrast** the
-Responses API). `id` is `chatcmpl-` + 29 hex chars.
+**Non-streaming response** — standard `chat.completion`, **always one choice**.
+`usage` uses `prompt_tokens`/`completion_tokens` (**contrast** the Responses API).
+`id` is `chatcmpl-` + 29 hex chars.
 
 ```json
 {
-  "id": "chatcmpl-1c0002b29faf4b909555b4e257d8d",
+  "id": "chatcmpl-f4d209ac4b5d46cf9f4bed0666d16",
   "object": "chat.completion",
-  "created": 1779731139,
+  "created": 1796609118,
   "model": "hermes-test",
   "choices": [
     { "index": 0, "message": { "role": "assistant", "content": "hello" }, "finish_reason": "stop" }
   ],
-  "usage": { "prompt_tokens": 14010, "completion_tokens": 1, "total_tokens": 14011 }
+  "usage": { "prompt_tokens": 15540, "completion_tokens": 4, "total_tokens": 15544 }
 }
 ```
+
+Source-derived additions: `message.reasoning_content` (optional); `finish_reason`
+∈ `stop | length | error | cancelled`; on a partial result a top-level `hermes:
+{completed, partial, failed, error, error_code}` object and `X-Hermes-Completed` /
+`X-Hermes-Partial` / `X-Hermes-Error` response headers.
 
 **Streaming** — **unnamed** SSE frames whose `data:` is a `chat.completion.chunk`.
 First chunk carries `delta.role`, subsequent chunks `delta.content`, the final
 chunk has an empty `delta`, `finish_reason: "stop"`, and a `usage` block. All
 chunks share one stable `id`. Terminates with a literal `data: [DONE]`.
+Source-derived: `delta.reasoning_content` chunks may appear; a failed turn's final
+chunk can carry `error: {message, type}` and `hermes`, and a mid-stream crash
+sends `finish_reason: "error"` then `[DONE]`.
 
-- **`hermes.tool.progress`** — the one **named** frame in the chat stream
-  (`event: hermes.tool.progress`), surfacing server-side tool execution so it
-  doesn't pollute assistant text. Interleaved **between** the role chunk and the
-  content chunks (tools run before the text). Unlike Responses events it has **no
+- **`hermes.tool.progress`** — a **named** frame (`event: hermes.tool.progress`)
+  surfacing server-side tool execution so it doesn't pollute assistant text.
+  Interleaved **between** the role chunk and the content chunks. It has **no
   `type` and no `sequence_number`**. Each tool call emits **two** frames keyed by
-  a `toolCallId` (`call_…`): a `status: "running"` frame `{ tool, emoji, label,
-  toolCallId, status }` and a `status: "completed"` frame `{ tool, toolCallId,
-  status }` (no `emoji`/`label`). `tool` is the tool name (e.g. `search_files`,
-  `terminal`); `label` is a short human descriptor. A turn may run multiple tools.
-  `status` is **lifecycle only**, not success/failure — tool failures surface as
-  the tool's result content (which the model narrates), never as an `error`
-  status. These frames are **not** `chat.completion.chunk`s (no `choices`/`delta`).
+  a `toolCallId` (the provider's tool-call id — `toolu_…` with an Anthropic
+  model, `call_…` with others): a `status: "running"` frame `{ tool, emoji,
+  label, toolCallId, status }` and a `status: "completed"` frame `{ tool,
+  toolCallId, status }` (no `emoji`/`label`). Example running frame: `{ "tool":
+  "terminal", "emoji": "💻", "label": "date", "toolCallId": "toolu_01RC…",
+  "status": "running" }`. `status` is **lifecycle only**, not success/failure.
+  These frames are **not** `chat.completion.chunk`s. Tools whose name starts with
+  `_` are suppressed, and the frames can be disabled by config (source-derived).
+- **`hermes.status`** — named frame `{ kind, text }` (source-derived).
+- **`approval.request`** — streaming chat can now surface approvals
+  (source-derived): a named frame `{ event: "approval.request", run_id:
+  <the chatcmpl id>, timestamp, session_id, choices, command?, description?, … }`,
+  answered via `POST /v1/runs/{chatcmpl-id}/approval` (see Runs approval) while
+  the turn is live; afterwards that returns `409`. Non-streaming chat has no
+  approval hook.
 
 ### Responses API — `POST` / `GET` / `DELETE` `/v1/responses`
 
@@ -369,52 +521,59 @@ OpenAI Responses API with **server-side conversation persistence**.
 
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
-| `input` | string \| array | required | A string, or an array of strings / `{role, content}` objects. Inline images via `input_image` content parts. The last input message is the new user turn; earlier ones become history. |
+| `input` | string \| array | required | A string, or an array of strings / `{role, content}` objects. Inline images via `input_image` content parts. The last input message is the new user turn; earlier ones become history. No user message → `400 "No user message found in input"` (source-derived). |
 | `instructions` | string | optional | System directive layered over the agent prompt. Carried forward from the previous response when omitted on a chained turn. |
-| `previous_response_id` | string | optional | Chains to a stored response (loads its `conversation_history`). **Unknown id → `404`** `"Previous response not found"` (contrast Runs, which silently ignores). |
-| `conversation` | string | optional | Names a conversation; resolves to its latest response id (no error if new). **Mutually exclusive** with `previous_response_id` → `400` `"Cannot use both …"`. |
-| `conversation_history` | array | optional | Explicit OpenAI-style history for stateless clients. Validated (each entry needs `role` + `content`, else `400`). **Takes precedence over** `previous_response_id`. |
+| `previous_response_id` | string | optional | Chains to a stored response (loads its context; verified by token accounting). **Unknown id → `404`** `"Previous response not found: …"` (contrast Runs, which silently ignores). |
+| `conversation` | string | optional | Names a conversation; resolves to its latest response id (no error if new). **Mutually exclusive** with `previous_response_id` → `400` `"Cannot use both 'conversation' and 'previous_response_id'"`. |
+| `conversation_history` | array | optional | Explicit OpenAI-style history for stateless clients. Validated: non-array → `400 "'conversation_history' must be an array of message objects"`; entry without `role`+`content` → `400 "conversation_history[i] must have 'role' and 'content' fields"`. **Takes precedence over** `previous_response_id`/`conversation`. |
 | `store` | boolean | optional | Whether to persist the response for later GET / chaining. **Default `true`.** |
-| `truncation` | string | optional | `"auto"` caps `conversation_history` to the last 100 messages when it exceeds 100. |
+| `truncation` | string | optional | `"auto"` caps `conversation_history` to the last 100 messages (compaction summaries are kept; source-derived). |
 | `stream` | boolean | optional | `true` → SSE (see below). Default false. |
-| `model` | string | optional | Cosmetic. |
+| `model` / `provider` / `model_options` / `metadata` | | optional | As for Chat (source-derived). |
 
-Honors `Idempotency-Key` (non-streaming). Session headers are **returned** but not
-honored as request-side continuation (see Session headers).
+Honors `Idempotency-Key` (streaming and non-streaming; see Idempotency-Key).
 
 **Non-streaming response / `GET /v1/responses/{id}`** — same shape. `usage` uses
-`input_tokens`/`output_tokens` (**contrast** Chat). `id` is `resp_` + hex.
+`input_tokens`/`output_tokens` (**contrast** Chat). `id` is `resp_` + 28 hex chars.
 
 ```json
 {
-  "id": "resp_6b27d0b70fea42c5ab4c0b7ca219",
+  "id": "resp_f5e5dacb388445e7ad6d36dd43ac",
   "object": "response",
   "status": "completed",
-  "created_at": 1779731142,
+  "created_at": 1796609122,
   "model": "hermes-test",
   "output": [
     { "type": "message", "role": "assistant",
       "content": [ { "type": "output_text", "text": "hello" } ] }
   ],
-  "usage": { "input_tokens": 14010, "output_tokens": 1, "total_tokens": 14011 }
+  "usage": { "input_tokens": 15540, "output_tokens": 4, "total_tokens": 15544 }
 }
 ```
+
+Source-derived: `status` ∈ `completed | failed | incomplete | cancelled`; a
+`failed` response carries `error: {code: "agent_error", message}`. Because
+`response.created` is persisted first, a GET during a streaming turn can return
+`status: "in_progress"`.
 
 **`DELETE /v1/responses/{id}`** → a small confirmation object (not the response):
 
 ```json
-{ "id": "resp_6b27d0b70fea42c5ab4c0b7ca219", "object": "response", "deleted": true }
+{ "id": "resp_f5e5dacb388445e7ad6d36dd43ac", "object": "response", "deleted": true }
 ```
 
-A later GET of a deleted/unknown id → `404` `"Response not found: …"`.
+A later GET or DELETE of a deleted/unknown id → `404` `"Response not found: …"`.
 
-> **Stored responses are capped** at ~100 (SQLite, LRU eviction); older responses
-> may no longer be retrievable.
+> **Stored responses are capped** at 100 per profile (SQLite, LRU eviction);
+> older responses may no longer be retrievable. Evicting a response also drops
+> its conversation mapping (source-derived).
 
-**Streaming** — **named** events; each `data:` payload repeats the name in a
-`type` field and carries a monotonic 0-based `sequence_number`. **No `[DONE]`
-sentinel** — the stream ends after `response.completed`. Order for a simple text
-turn: `response.created` (0) → `response.output_item.added` (1) →
+**Streaming** — every frame has an **`event: <type>`** line (new in v0.23) and
+repeats the name in the payload's `type` field, with a monotonic 0-based
+`sequence_number`. **No `[DONE]` sentinel** — the stream ends after the terminal
+event (`response.completed`; source-derived alternatives `response.failed`,
+`response.incomplete`, `response.cancelled`). Order for a simple text turn:
+`response.created` (0) → `response.output_item.added` (1) →
 `response.output_text.delta` (2, one per delta) → `response.output_text.done` (3)
 → `response.output_item.done` (4) → `response.completed` (5, terminal).
 
@@ -423,42 +582,56 @@ turn: `response.created` (0) → `response.output_item.added` (1) →
   `output: []`.
 - Delta events thread an `item_id` (`msg_…`), `output_index`, `content_index`.
   `…output_text.delta` carries the incremental `delta` string; `…output_text.done`
-  carries the assembled `text`. (Both carry a `logprobs` array, **hardcoded empty**
-  server-side.)
+  carries the assembled `text`. (Both carry a `logprobs` array, **hardcoded
+  empty**.) Deltas are batched (~50 ms; source-derived).
 - `response.output_item.added` / `.done` nest the item under an **`item`** key
   (`{ id, type, status, role, content }`) alongside `output_index` — `added` is
   `in_progress` with empty `content`, `done` is `completed` with the assembled
   `content`.
 - **`response.completed` carries the full final `response`** — complete `output`
-  array and a `usage` block (`input_tokens`/`output_tokens`/`total_tokens`). A
-  stream aggregator can take the final object straight from this event.
+  array and a `usage` block. A stream aggregator can take the final object
+  straight from this event.
 - **Tool-executing turn:** uses the **same** `output_item.added`/`.done` events —
-  **no `hermes.tool.progress`** (chat-only) and **no separate function-call event
-  types**. Each tool call/result is an ordinary output item with its own
-  `output_index`: a `function_call` item (`{ id: fc_…, type, status, name, call_id,
-  arguments }`) then a `function_call_output` item (`{ id: fco_…, type, call_id,
-  status, output }`), per tool, then the final `message` item — all echoed in
-  `response.completed.output`. The `arguments` JSON string arrives **whole** in the
-  `added` event (no argument-delta streaming). `status` is lifecycle-only (a tool
-  that times out still reports `completed`).
-- **Representation differences** (same logical data, different shape by transport):
-  - A `function_call_output`'s **`output`** is an **array of content parts**
-    (`[{ type: "input_text", text }]`) in **every streaming** form (per-item events
-    *and* `response.completed.output`), but a **raw JSON string** in the
-    **non-streaming** POST/GET bodies.
-  - Output-item **`id`** (`fc_/fco_/msg_…`) and **`status`** appear **only** on
-    items inside per-item streaming events; they are **absent** from the
-    non-streaming `output` array *and* from the streamed `response.completed.output`.
+  **no `hermes.tool.progress`** and **no separate function-call event types**.
+  Each tool call/result is an ordinary output item with its own `output_index`: a
+  `function_call` item (`{ id: fc_…, type, status, name, call_id, arguments }`)
+  then a `function_call_output` item (`{ id: fco_…, type, call_id, output, status
+  }`), per tool, then the final `message` item — all echoed in
+  `response.completed.output`. `call_id` is the provider's tool-call id
+  (`toolu_…` here). The `arguments` JSON string arrives **whole** in the `added`
+  event (no argument-delta streaming). `status` is lifecycle-only.
+- Source-derived additions: `reasoning` output items (`rs_…`, `summary:
+  [{type: "summary_text", text}]`) with `response.reasoning_summary_part.added/done`
+  and `response.reasoning_summary_text.delta/done` events (these items also appear
+  in non-streaming output); `message` items with `"phase": "commentary"`; named
+  `hermes.status` events.
+- **Representation differences** (same logical data, different shape by how the
+  response was produced) — verified 2026-12-06:
 
-### Runs API — `POST /v1/runs` (+ status / events / stop / approval)
+  | Where | `function_call_output.output` | item `id` / `status` |
+  |-------|-------------------------------|----------------------|
+  | Per-item streaming events | array of parts `[{ type: "input_text", text }]` | present |
+  | Streamed `response.completed.output` (unkeyed) | array of parts | **absent** |
+  | `GET` of a response that was **streamed** | array of parts | **absent** |
+  | **Non-streaming** POST body (and its `GET`) | **raw JSON string** | **present** on `function_call` / `function_call_output` (`status: "completed"`); absent on the final `message` |
+  | Any response created with an `Idempotency-Key` | per the non-streaming form (source-derived for streams) | `message` item also gets an `id` |
+
+  So a client must accept both `output` forms and treat item `id`/`status` as
+  optional everywhere.
+
+### Runs API — `POST /v1/runs` (+ status / events / stop / approval / …)
 
 A streaming-friendly alternative for long-form, multi-step agent execution:
-create a run, then subscribe to its progress stream. Designed so clients can
-**attach/detach without losing state** — the run keeps executing server-side. Use
-it when you want progress tracking via a `run_id` rather than an inline stream.
+create a run, then subscribe to its progress stream. Clients can
+**attach/detach without losing state** — the run keeps executing server-side.
 
-Run feature flags (`/v1/capabilities`): `run_submission`, `run_status`,
-`run_events_sse`, `run_stop`, `run_approval_response`, `tool_progress_events`,
+In v0.23 every run goes through the gateway's **session authority**: runs are
+durable "admissions" in `state.db`, with an `admission_id` and an
+`execution_generation`. Much of this section changed as a result.
+
+Run feature flags (`/v1/capabilities`): `run_submission`, `runs_idempotency`,
+`run_status`, `run_events_sse`, `run_stop`, `run_steer`,
+`run_approval_response`, `run_unknown_resolution`, `tool_progress_events`,
 `approval_events`.
 
 Endpoints:
@@ -467,104 +640,141 @@ Endpoints:
 - **GET `/v1/runs/{run_id}`** — poll state.
 - **GET `/v1/runs/{run_id}/events`** — SSE progress stream.
 - **POST `/v1/runs/{run_id}/stop`** — cooperative interrupt.
-- **POST `/v1/runs/{run_id}/approval`** — answer a tool-approval request. **Not on
-  the published docs page**; discovered via `/v1/capabilities`. See Approval workflow.
+- **POST `/v1/runs/{run_id}/approval`** — answer a pending tool approval.
+- **POST `/v1/runs/{run_id}/clarify`** — answer a pending clarify question (not advertised; source-derived).
+- **POST `/v1/runs/{run_id}/steer`** — inject guidance into a running run (source-derived).
+- **POST `/v1/runs/{run_id}/resolve-unknown`** — settle a run whose admission was lost on restart (source-derived).
 
 `run_id` is `run_` + 32 lowercase hex chars (no dashes), e.g.
-`run_0591466636124693b94936a2314f20e5`. Unknown/evicted id on any of these →
+`run_4cf204c0a92e4ca0b4b7c1ad8c24e119`. Unknown/evicted id on any of these →
 `404 run_not_found` (checked before the body).
 
 #### Create request (POST `/v1/runs`)
 
-All five fields below were exercised on `hermes-test` (2026-05-23). Whether
-`model` or other flags are accepted is **(unverified)**.
-
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
-| `input` | string | required | The user prompt for the run. |
-| `instructions` | string | optional | System directive over the agent prompt. (`instructions:"Respond with exactly one word: BANANA"` → `output: "BANANA"`.) |
-| `conversation_history` | array | optional | OpenAI-style messages, **loaded into context** (verified by token accounting). **Validated:** non-array → `400` `"'conversation_history' must be an array of message objects"`. |
-| `previous_response_id` | string | optional | Loads a stored `/v1/responses` context into the run (verified by token accounting). **Unknown/malformed id is silently ignored** — no error, still `202`, `input_tokens` stays at baseline (contrast Responses, which `404`s). |
-| `session_id` | string | optional | A **correlation label**: stored and echoed in the poll response; defaults to the `run_id` when omitted. **Not** inline conversation context. Whether it scopes a *searchable* history store is **(unverified/inconclusive)** — retrieval on `hermes-test` was non-deterministic, consistent with the known persistent-memory flakiness; confirm from server source if it matters. |
+| `input` | string \| array | required | The user prompt. An array of messages is accepted: the last item's `content` is the prompt and earlier items become history (source-derived). Missing → `400 "Missing 'input' field"`. |
+| `instructions` | string | optional | System directive over the agent prompt. Inherited from a `previous_response_id` chain when absent. |
+| `conversation_history` | array | optional | OpenAI-style messages, loaded into context. **Validated:** non-array → `400 "'conversation_history' must be an array of message objects"`; entry without `role`+`content` → `400 "conversation_history[i] must have 'role' and 'content' fields"`. Takes priority over `previous_response_id`. |
+| `previous_response_id` | string | optional | Loads a stored `/v1/responses` context. **Unknown id is silently ignored** (source-derived; contrast Responses, which `404`s). |
+| `session_id` | string | optional | Selects the session. Resolution order (source-derived): body `session_id` → the chained response's session → the `X-Hermes-Session-Key` conversation → the `run_id`. A selected existing session's stored history is loaded. |
+| `model` / `provider` / `model_options` | | optional | Now accepted (source-derived), as for Chat. `author` (object) is also accepted, else `400 invalid_author`. |
+
+Honors `Idempotency-Key` (see Idempotency-Key). Hitting the concurrent-run cap →
+`429 rate_limit_exceeded`, `Retry-After: 1` (source-derived).
 
 Create response (`202`):
 
 ```json
-{ "run_id": "run_0591466636124693b94936a2314f20e5", "status": "started" }
+{ "run_id": "run_4cf204c0a92e4ca0b4b7c1ad8c24e119", "status": "started", "replayed": false }
 ```
 
+`replayed` is **new**: `true` (with `Idempotency-Replayed: true` and the run's
+*current* `status`, e.g. `"running"`) on an idempotent replay.
+
 #### Poll response (GET `/v1/runs/{run_id}`)
+
+The poll is now a projection of the durable admission. Completed run:
 
 ```json
 {
   "object": "hermes.run",
-  "run_id": "run_0591466636124693b94936a2314f20e5",
-  "status": "completed",
-  "created_at": 1779510796.504134,
-  "updated_at": 1779510798.6846,
-  "session_id": "run_0591466636124693b94936a2314f20e5",
   "model": "hermes-test",
-  "last_event": "run.completed",
+  "runtime": { "provider": "", "model": "", "route_source": "global" },
+  "created_at": 1796609147.5735528,
+  "pending_controls": [],
+  "run_id": "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
+  "status": "completed",
+  "session_id": "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
+  "admission_id": "5353b849525949098cbb247f9c0aef71",
+  "execution_generation": 1,
   "output": "hello",
-  "usage": { "input_tokens": 14010, "output_tokens": 1, "total_tokens": 14011 }
+  "usage": { "input_tokens": 15540, "output_tokens": 4, "total_tokens": 15544 }
 }
 ```
 
-- `created_at`/`updated_at`: **epoch seconds as floats** (contrast Jobs' ISO-8601).
-- `model`: the profile name. `last_event`: name of the most recent SSE event.
-- `output`: assembled final assistant text, once terminal.
-- **`output` and `usage` are present only on a `completed` run** — a `cancelled`
-  or `failed` run omits both (see Stop). Don't assume they exist.
+- **Removed:** `updated_at` and `last_event`. There is no `error` field on a
+  failed run either.
+- **New:** `runtime` (sometimes absent), `admission_id`, `execution_generation`,
+  `pending_controls` (array; see Approval), and while a tool is active
+  `progress_at` (epoch float) and `tool` (tool name).
+- `created_at` / `progress_at`: **epoch seconds as floats** (contrast Jobs'
+  ISO-8601).
+- **`output` and `usage` are now always present.** While running: `output: ""`,
+  `usage: {}`. Cancelled: `output: ""` but `usage` **populated** with the tokens
+  spent so far. Failed: `output` holds a **user-facing failure message** (e.g.
+  `"Anthropic rejected your API key, so the model can't be reached. …\n\nProvider
+  said: HTTP 401: invalid x-api-key"`) and `usage` is all zeros.
+  Don't infer the outcome from `output`; use `status`.
 
 #### Status lifecycle
 
-- **Non-terminal:** `started` (create response) → `running` (`last_event` empty at
-  the very start). `stop` adds a transient `stopping`; a gated tool parks the run
-  at `waiting_for_approval`.
-- **Terminal:** `completed`, `cancelled` (after `stop`), `failed`.
-- Records are retained only **briefly** after terminal (for polling/UI
-  reconciliation), then evicted → poll and stop both return `404 run_not_found`.
-  The status record outlives the event buffer (see Events).
+- **Non-terminal:** `queued` (the record's initial state; the create response
+  still says `started`), `running`, `waiting_for_approval`, `stopping`, and
+  `unknown` (admission lost on restart, awaiting `resolve-unknown`;
+  source-derived).
+- **Terminal:** `completed`, `cancelled` (after `stop`), `failed`, and
+  `interrupted` (gateway shutdown/restart; source-derived).
+- A turn that ends `partial` or not `completed` (e.g. iteration budget exhausted)
+  is now **`failed`** (source-derived).
+- Retention (source-derived): status is read from the durable admission row, so
+  it outlives the in-memory record (3600 s). Event buffers are swept 300 s after
+  creation unless a subscriber is attached.
 
 #### Events stream (GET `/v1/runs/{run_id}/events`)
 
-Plain `data:` JSON frames — **no `event:` line, no `[DONE]`**; the type lives in an
-`"event"` field. Every frame carries `event`, `run_id`, and `timestamp` (epoch
-float). Subscribing *after* creation **replays from the first event** (the
-attach/detach design); there is **no `run.started`** frame — the stream begins at
-the first content event, and `create`'s `status: "started"` is the only start
-signal.
+Framing: no `event:` line and no `[DONE]`; the type lives in an `"event"` field.
+**New:** each frame has an `id: <seq>` SSE line and a matching `seq` field, the
+stream opens with a `: open` comment and closes with `: stream closed`, and idle
+periods carry `: keepalive`. Every frame carries `event`, `run_id`, `timestamp`
+(epoch float), and `seq`. Raw example:
 
-Replay is **retention-bounded**: it survives reaching a terminal state (both
-`completed` and `cancelled` replay) but only briefly — re-verified 2026-05-23,
-a `cancelled` run replayed `200` once, then `404`ed seconds later. A `404` here is
-a **retention-expiry** effect, **not** a signal of *how* the run ended.
+```
+: open
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_…", "timestamp": 1796609197.65, "tool": "terminal", "preview": "sleep 10", "tool_call_id": "toolu_01Hv…", "seq": 0}
+
+id: 1
+…
+
+: stream closed
+```
+
+Subscribing *after* creation **replays from the first event**; there is **no
+`run.started`** frame. **Resume** is new: send `Last-Event-ID: <seq>` or
+`?last_seq=<seq>` to get only events **after** that seq (verified with
+`?last_seq=1` → stream began at `id: 2`). The backlog holds 1000 events; if the
+requested point has rolled off, a `replay.truncated` event `{oldest_retained_seq,
+requested_seq?}` is sent first (source-derived).
 
 | `event` | Extra fields | Meaning |
 |---------|--------------|---------|
-| `tool.started` | `tool` (e.g. `terminal`), `preview` (e.g. `date`) | Tool invocation begins. |
-| `tool.completed` | `tool`, `duration` (float s), `error` (boolean) | Tool finished. `error` is the **result** signal (not lifecycle): a failing command — or a **denied** approval — gives `error: true` yet the run still completes; an **approved** one gives `error: false`. |
+| `tool.started` | `tool` (e.g. `terminal`), `preview` (e.g. `date`), `tool_call_id` | Tool invocation begins. |
+| `tool.completed` | `tool`, `duration`, `error` (boolean), `tool_call_id`, `preview` | Tool finished. `error` is the **result** signal: a failing command, a **denied** approval, or an interrupted tool give `error: true`. **`duration` is always `0` and `preview` always `""`** on the current gateway (the authority path doesn't pass them). |
 | `message.delta` | `delta` (chunk) | Incremental assistant text. |
-| `reasoning.available` | `text` (full string) | Reasoning/summary text. |
-| `run.completed` | `output` (full string), `usage` | Terminal (success). |
-| `run.cancelled` | none beyond `event`/`run_id`/`timestamp` | Terminal, after `stop`. No `output`/`usage`. When stopped before any work, this is the only frame in the replay. |
-| `run.failed` | `error` (string) | Terminal, **model/infra error** (reproduced 2026-05-24 via a bad `GOOGLE_API_KEY`), e.g. `error: "Gemini HTTP 400 (INVALID_ARGUMENT): API key not valid…"`. No `output`/`usage`; replays only this single frame. |
-| `approval.request` | `command`, `pattern_key`, `pattern_keys[]`, `description`, `choices[]` | Dangerous command gated; run parks at `waiting_for_approval`. |
-| `approval.responded` | `choice`, `resolved` | Emitted after an `/approval` response. |
+| `run.completed` | `output`, `usage`, `runtime`, `completed` (true), `partial`, `interrupted`; optional `turn_exit_reason`, `pending_steer` | Terminal (success). |
+| `run.cancelled` | `completed`, `partial`, `interrupted`, `turn_exit_reason` (e.g. `"interrupted_by_user"`) | Terminal, after `stop`. No `output`/`usage` in the event. |
+| `run.failed` | `error` (string, e.g. `"HTTP 401: invalid x-api-key"`), `completed`, `partial`, `interrupted` | Terminal. Replays as the only frame when the first model call fails. A budget/partial failure also carries `output`, `usage`, `runtime`, `turn_exit_reason` (source-derived). |
+| `approval.request` | `kind: "approval"`, `prompt_id`, `execution_generation`, `command`, `description`, `choices[]`; optional `timeout_s`, `edit` | Dangerous command gated; run parks at `waiting_for_approval`. |
+| `approval.settled` | `prompt_id`, `execution_generation` | Emitted after an approval response. Replaces the old `approval.responded`. |
+| `clarify.request` / `clarify.settled` | `question`, `choices`, `multi_select`, `timeout_s?` / `prompt_id`, … | Agent asks the caller a question (source-derived). |
+| `run.steered` | `accepted: true` | After a successful steer (source-derived). |
+| `run.queued` | `message` | Source-derived. |
+| `run.interrupted` | `error` | Terminal on gateway shutdown (source-derived). |
+| `replay.truncated` | `oldest_retained_seq`, `requested_seq?` | See Resume above (source-derived). |
 
-**What makes a run `failed`** (source-derived, `gateway/platforms/api_server.py`):
-`failed` is a **model/provider/runtime** failure, not a tool failure. The run task
-sets it via two paths with the **identical** wire shape: (a) a *structured* failure
-— `run_conversation` returns `{failed: true, error}` for a **non-retryable provider
-error** (e.g. a 4xx with no credential-pool/fallback to recover with), and (b) an
-**unhandled exception** (`error = str(exc)`). Things that do **not** cause `failed`:
-a tool erroring or even `kill -9 $$` (the agent narrates; run still `completed`); a
-denied approval (also `completed`); and the agent inactivity timeout
-(`agent.gateway_timeout`, default 1800s) — that path lives in the *messaging*
-dispatcher, not the `/v1/runs` handler, which calls `run_conversation` directly with
-no `wait_for`. Practical repro: point the provider at a bad key (a bad
-`GOOGLE_API_KEY` yields the Gemini-400 `error` above), which fails fast at near-zero
-token cost.
+**Gone from the current gateway:** `reasoning.available`, `approval.responded`
+(both only on the legacy no-authority path).
+
+**What makes a run `failed`:** a **model/provider/runtime** failure, not a tool
+failure — a non-retryable provider error (verified 2026-12-06 with a bad
+`ANTHROPIC_API_KEY`: fails in ~1 s with `HTTP 401: invalid x-api-key`), an
+unhandled exception, or (source-derived) a turn that ends `partial` /
+not-`completed`, such as an exhausted iteration budget. Tool errors and denied
+approvals do **not** fail a run (it ends `completed`). Repro recipe: add a garbage
+`ANTHROPIC_API_KEY=` line to the profile `.env` (it overrides the `auth.json`
+login), restart, run, then restore.
 
 #### Stop (POST `/v1/runs/{run_id}/stop`)
 
@@ -572,125 +782,162 @@ Cooperative — asks the agent to stop at the next safe interruption point. Agai
 a live run → `200`:
 
 ```json
-{ "run_id": "run_bb7e33a7d5624b6cba4ffe34589ccf6d", "status": "stopping" }
+{ "run_id": "run_cbb745296cab45729ef6e86f311782e9", "status": "stopping",
+  "admission_id": "5e52199eedc0401697536d573f134f81" }
 ```
 
-The run resolves to `status: "cancelled"` (`last_event: "run.cancelled"`); the
-cancelled poll response **omits `output` and `usage`**. Against an
-already-evicted run → `404 run_not_found` (nested envelope; see Error model).
+The run resolves to `status: "cancelled"` (an in-flight tool reports
+`tool.completed` `error: true`). **Stopping an already-terminal run → `200` with
+the full poll projection** (verified on a cancelled run), not an error. A queued
+run is cancelled immediately and the projection returned; an `unknown` run →
+`409 unknown_execution` (source-derived).
 
 #### Approval workflow (dangerous-command gating)
 
 Human-in-the-loop gating for dangerous tool commands. **Only fires** when the
-profile's `~/.hermes/config.yaml` has `approvals.mode: manual` (not `off`/`smart`),
-no `--yolo`/`HERMES_YOLO_MODE`, and a **non-container backend** (containers skip
-the checks). The agent must attempt a command matching a dangerous pattern
-(`rm -r`, `mkfs`, `dd if=`, `DROP TABLE`, `> /etc/`, `systemctl stop`, `curl | sh`,
-…). Verified on `hermes-test` (2026-05-23) with `rm -rf /tmp/…`.
+profile's `approvals.mode` is `manual`. **The shipped default is now `smart`**,
+in which an auxiliary LLM auto-approves low-risk commands, so the verification
+`rm -rf /tmp/…` was simply executed. Set in `config.yaml`:
 
-Flow:
+```yaml
+approvals:
+  mode: manual
+```
 
-1. Run reaches `running`, then on the gated tool parks at **`waiting_for_approval`**
-   (`last_event: "approval.request"`). The poll response carries no approval detail
-   — it's in the event stream.
-2. The events stream emits **`approval.request`**:
+`hermes-test` is set this way as of 2026-12-06. Also required: no
+`--yolo`/`HERMES_YOLO_MODE`, and a non-container backend (source-derived, carried
+over). Dangerous patterns include `rm -r`, `mkfs`, `dd if=`, `DROP TABLE`, `>
+/etc/`, `systemctl stop`, `curl | sh`, ….
+
+Flow (verified 2026-12-06, deny path):
+
+1. The run parks at **`waiting_for_approval`**. **The poll now carries the
+   approval** in `pending_controls`:
+
+   ```json
+   "pending_controls": [
+     { "kind": "approval", "prompt_id": "3c5ee5ee7cc44ad0ada429a0229e997a",
+       "execution_generation": 1,
+       "command": "rm -rf /tmp/hermes_client_approval_probe",
+       "description": "delete in root path",
+       "choices": ["once", "deny", "session", "always"] }
+   ]
+   ```
+
+2. The events stream emits **`approval.request`** with the same fields:
 
    ```json
    {
-     "event": "approval.request", "run_id": "run_…", "timestamp": 1779559698.69,
-     "command": "rm -rf /tmp/hermes_probe_deny1",
-     "pattern_key": "delete in root path",
-     "pattern_keys": ["delete in root path"],
+     "event": "approval.request", "run_id": "run_…", "timestamp": 1796609321.73,
+     "kind": "approval", "prompt_id": "3c5ee5ee7cc44ad0ada429a0229e997a",
+     "execution_generation": 1,
+     "command": "rm -rf /tmp/hermes_client_approval_probe",
      "description": "delete in root path",
-     "choices": ["once", "session", "always", "deny"]
+     "choices": ["once", "deny", "session", "always"], "seq": 1
    }
    ```
 
-   There is **no approval/request id** — the pending approval is keyed by `run_id`
-   (one outstanding per run).
-3. Caller responds: **`POST /v1/runs/{run_id}/approval`** with
-   `{"choice": "<once|session|always|deny>"}`. Invalid/absent choice → `400`
-   `invalid_approval_choice`. Valid → `200`:
+   `pattern_key` / `pattern_keys` are **gone**. The `choices` order changed. It
+   can be narrowed to `["once", "deny"]` (smart-deny or edit prompts;
+   source-derived). Optional `timeout_s` and `edit` (source-derived).
+3. Caller responds: **`POST /v1/runs/{run_id}/approval`** with **exactly** these
+   three keys:
 
    ```json
-   { "object": "hermes.run.approval_response", "run_id": "run_…", "choice": "deny", "resolved": 1 }
+   { "request_id": "<prompt_id>", "execution_generation": 1, "choice": "deny" }
    ```
 
-   `resolved` = count of pending approvals this call resolved. The body also
-   accepts `all`/`resolve_all` (boolean) to resolve all pending approvals at once.
-   > ⚠️ `always` writes a **permanent** entry to the profile's `command_allowlist`
-   > (config mutation); `session` auto-approves the pattern for the rest of the
-   > gateway session. Prefer `once`/`deny` when probing.
-4. The stream emits **`approval.responded`** (`choice`, `resolved`), then
-   `tool.completed`.
+   `choice` ∈ `once | session | always | deny`. Valid → `200`:
 
-**Outcomes** (the only on-the-wire difference is `tool.completed.error`):
+   ```json
+   { "run_id": "run_…", "status": "resolved", "prompt_id": "3c5ee5ee7cc44ad0ada429a0229e997a" }
+   ```
 
-- **Deny:** `tool.completed` `error: true`; the agent narrates the abort
-  (`output: "Understood. I have aborted that action."`); run ends **`completed`**
-  (not failed).
-- **Approve** (verified `choice: "once"`): the tool **executes**; `tool.completed`
-  `error: false`; the agent proceeds (`output: "OK."`); run ends `completed`. Full
-  sequence: `tool.started` → `approval.request` → `approval.responded` →
-  `tool.completed` → `message.delta`/`reasoning.available` → `run.completed`.
+   (`status: "already_resolved"` is also possible; source-derived.) Errors:
 
-(`once`/`deny` exercised; `session`/`always` skipped for their side effects but
-accepted as valid.)
+   | Case | Response |
+   |------|----------|
+   | Old `{ "choice": … }`-only body, any other key set, or a bad `choice` | `400 invalid_params` |
+   | Wrong `execution_generation` | `409 stale_generation` |
+   | Unknown `request_id`, or answering again after it was resolved | `409 approval_not_pending` |
 
-**No auto-timeout observed:** despite the docs' `approvals.timeout: 60`, a run sat
-`waiting_for_approval` ~89s with no auto-deny. Treat a gated run as blocking
-**indefinitely** pending a response.
+   `all` / `resolve_all` no longer exist, and the response has no `object` or
+   `resolved` count.
+   > ⚠️ `always` writes a **permanent** `command_allowlist` entry (config
+   > mutation); `session` auto-approves the pattern for the rest of the gateway
+   > session. Prefer `once`/`deny` when probing.
+4. The stream emits **`approval.settled`** (`prompt_id`, `execution_generation`),
+   then `tool.completed`.
+
+**Outcomes:** **deny** → `tool.completed` `error: true`, the agent narrates that
+it didn't run the command, and the run ends **`completed`** (not failed).
+**Approve** (`once`) → the tool executes, `tool.completed` `error: false`, and the
+run ends `completed`. The approve path was verified 2026-05-23 on the old
+protocol and not re-run; only the request body changed.
+
+**Timeout:** `approvals.timeout` (default **300 s**) is now **enforced** on the
+gateway path (source-derived; the 2026-05 build had no timeout). An unanswered
+prompt fails closed, i.e. is treated as denied.
+
+#### Other run controls (source-derived)
+
+- **`POST /v1/runs/{id}/clarify`** — body exactly `{request_id,
+  execution_generation, answer}` (empty `answer` = skip) → `200 {run_id, status:
+  "resolved"|"already_resolved", prompt_id}`. Errors as for approval.
+- **`POST /v1/runs/{id}/steer`** — text from `input`, `message`, or `text` →
+  `200 {"object": "hermes.run.steer", run_id, accepted: true}` and a `run.steered`
+  event. Errors: `409 run_not_accepting_steer` (not `running`), `400
+  invalid_steer_input`, `409 steer_not_accepted`, `500 steer_failed`.
+- **`POST /v1/runs/{id}/resolve-unknown`** — body exactly `{admission_id,
+  execution_generation}` → `200 {run_id, …receipt}`; mismatch → `409 not_found`.
 
 ### Jobs API — `/api/jobs` (scheduled background work)
 
 A CRUD surface for **scheduled/background agent runs** — cron-like recurring
 tasks, one-shot deferred tasks, and watchdog scripts. Note the **`/api` prefix,
-not `/v1`**. Per the docs the create body "accepts the same shape as `hermes
-cron`"; field semantics below were confirmed against `hermes cron create --help`
-and live probing (2026-05-24).
+not `/v1`**.
 
-> **Not in `/v1/capabilities`.** Unlike the runs endpoints, jobs are **not**
-> advertised in the capabilities `endpoints`/`features` (re-checked 2026-05-24).
-> Discover them from the docs / this file. Auth: same bearer token. Error
-> envelopes: see Error model (jobs business errors are **flat strings**).
+> **Not in `/v1/capabilities` `endpoints`** (and `features.jobs_admin` is
+> `false`), yet the endpoints work with the normal bearer token. Error
+> envelopes: see Error model (business errors are **flat strings**).
 
 Endpoints (all return `{"job": <job>}` unless noted; list returns `{"jobs": […]}`):
 
-- **GET `/api/jobs`** — list. No pagination; an **undocumented `?include_disabled=true|1`**
-  query param widens the result (default **excludes** disabled/paused jobs).
+- **GET `/api/jobs`** — list. No pagination; an **undocumented
+  `?include_disabled=true|1`** widens the result (default **excludes** disabled,
+  i.e. paused or completed, jobs). List entries additionally carry
+  `latest_execution` and `live_execution` (both `null` when idle).
 - **POST `/api/jobs`** — create. Returns **`200`** (not the runs `202`).
 - **GET `/api/jobs/{job_id}`** — fetch definition + last-run state.
 - **PATCH `/api/jobs/{job_id}`** — partial update; sent fields merged onto the job.
-- **DELETE `/api/jobs/{job_id}`** — remove (also cancels any in-flight run).
-  Returns **`{"ok": true}`**, *not* a job entity.
-- **POST `/api/jobs/{job_id}/pause`** — pause without deleting (`state:"paused"`,
-  `enabled:false`). Idempotent.
-- **POST `/api/jobs/{job_id}/resume`** — resume (`next_run_at` recomputed from the
-  resume time). Idempotent.
-- **POST `/api/jobs/{job_id}/run`** — trigger out of schedule. **Asynchronous:** it
-  advances `next_run_at` to "now" for the scheduler's next tick rather than running
-  synchronously — `last_run_at`/`last_status`/`repeat.completed` are *not* updated
-  by the time it returns (a triggered run took ~20s to land).
+- **DELETE `/api/jobs/{job_id}`** — remove. Returns **`{"ok": true}`**, *not* a
+  job entity.
+- **POST `/api/jobs/{job_id}/pause`** — pause (`state: "paused"`, `enabled:
+  false`). Repeatable, but **each call re-stamps `paused_at`**.
+- **POST `/api/jobs/{job_id}/resume`** — resume (`next_run_at` recomputed).
+- **POST `/api/jobs/{job_id}/run`** — trigger out of schedule. **Asynchronous:**
+  it sets `manual_run_at` and moves `next_run_at` to "now" for the scheduler's
+  next tick (observed ~50 s to land). It is an **extra fire**: it does **not**
+  bump `repeat.completed`, and the job's regular `next_run_at` is restored
+  afterward. Optional body `{"prompt": "…"}` adds one-off context
+  (source-derived).
 
 #### Create request (POST `/api/jobs`)
 
-Body keys mirror `hermes cron create` flags, but the create handler **forwards
-only** `name` (required), `schedule` (required; syntaxes below), `prompt`, `repeat`
-(int), `deliver`, and `skills`. **`script` and `no_agent` are silently dropped**
-(source-confirmed: the handler never reads them from the body, so they stay at
-their defaults — `script: null`, `no_agent: false` — regardless of what is sent).
-New jobs start `state:"scheduled"`, `enabled:true`, `repeat.completed:0`, `last_*`
-null.
+The create handler forwards only `name` (required), `schedule` (required;
+syntaxes below), `prompt`, `deliver` (default `"local"`), `skills`, `repeat`
+(int), and — new — `timezone`, `paused`, `paused_reason` (source-derived).
+**Silently dropped** (verified): `script`, `no_agent`, `model`, `provider`,
+`base_url`, `workdir`, `context_from` — they stay `null`/`false`. They are
+CLI/config-only.
 
-> ⚠️ **`model`, `provider`, `base_url`, `workdir`, `profile`, and `context_from`
-> are NOT settable via this API** (verified 2026-05-24): passing them in a create
-> *or* PATCH body is **silently ignored** — they stay `null` (no error). The entity
-> exposes these slots, but the HTTP API doesn't populate them; they are
-> CLI/config-only. A client must not assume a job it creates can carry a per-job
-> model/provider override or working directory.
->
-> **`deliver` is not validated** at create/patch: a bogus target is stored
-> verbatim with `200`; any validation happens at delivery time.
+PATCH accepts `name, schedule, prompt, deliver, skills, skill, repeat, enabled,
+timezone` (source-derived). Other keys are silently dropped (verified for
+`model`/`workdir`), and a body with only other keys → `400 "No valid fields to
+update"`. A bad `schedule` on PATCH → `400`.
+
+**`deliver` is not validated**: a bogus target (`"bogus:1"`) is stored verbatim
+with `200`.
 
 ```sh
 toys gateway probe POST /api/jobs \
@@ -699,93 +946,106 @@ toys gateway probe POST /api/jobs \
 
 #### Job entity
 
-Create/get/list/patch/pause/resume/run all return this same object. `id` is **12
-lowercase hex chars** (no `run_`-style prefix), e.g. `0ec925dc7192`.
-
 ```json
 {
-  "id": "0ec925dc7192",
-  "name": "Hello world",
-  "prompt": "Say \"hello world\" in a creative way.",
+  "id": "a3417f43b8d4",
+  "name": "probe",
+  "prompt": "do a thing",
   "skills": [], "skill": null,
   "model": null, "provider": null, "base_url": null,
-  "script": null, "no_agent": false, "context_from": null,
-  "schedule": { "kind": "cron", "expr": "0 9 * * *", "display": "0 9 * * *" },
-  "schedule_display": "0 9 * * *",
-  "repeat": { "times": null, "completed": 2 },
+  "script": null, "no_agent": false,
+  "monitor_script": null, "monitor_url": null, "monitor_state": null,
+  "context_from": null,
+  "schedule": { "kind": "cron", "expr": "0 3 1 1 *", "display": "0 3 1 1 *" },
+  "schedule_display": "0 3 1 1 *",
+  "repeat": { "times": null, "completed": 0 },
   "enabled": true, "state": "scheduled",
   "paused_at": null, "paused_reason": null,
-  "created_at": "2026-05-22T11:51:06.929692-07:00",
-  "next_run_at": "2026-05-25T09:00:00-07:00",
-  "last_run_at": "2026-05-24T09:00:27.846643-07:00",
-  "last_status": "ok", "last_error": null, "last_delivery_error": null,
-  "deliver": "local", "origin": null,
-  "enabled_toolsets": null, "workdir": null, "profile": null
+  "created_at": "2026-12-06T17:59:01.412783-08:00",
+  "next_run_at": "2027-01-01T03:00:00-08:00",
+  "last_run_at": null,
+  "last_status": null, "last_error": null,
+  "last_delivery_error": null, "last_delivery_unverified": null,
+  "last_failure": null, "failure_streak": 0,
+  "deliver": "local",
+  "origin": { "platform": "api_server", "chat_id": "api", "source_ip": "127.0.0.1",
+              "peer_ip": "127.0.0.1", "user_agent": "http.rb/6.0.5" },
+  "enabled_toolsets": null, "workdir": null
 }
 ```
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | string | 12-hex job id. |
-| `name` | string | **Required on create.** |
-| `prompt` | string\|null | Task instruction. Optional (a `--no-agent` script job needs none). |
-| `skills` / `skill` | array / string\|null | Attached skill names (repeatable `--skill`) vs. a separate scalar slot. |
-| `model` / `provider` / `base_url` | string\|null | Per-job LLM override. **Read-only via this API** (see create warning). |
-| `script` | string\|null | Path under `~/.hermes/scripts/`; its stdout is injected into the prompt each run. |
-| `no_agent` | boolean | Skip the LLM — run `script` and deliver stdout verbatim (watchdog pattern). |
-| `context_from` | string\|null | Source for run context. **(Unprobed.)** |
+| `id` | string | **12 lowercase hex** (no prefix). |
+| `name` | string | **Required on create.** ≤ 200 chars. |
+| `prompt` | string\|null | Task instruction. ≤ 5000 chars. |
+| `skills` / `skill` | array / string\|null | Attached skill names vs. a separate scalar slot. |
+| `model` / `provider` / `base_url` | string\|null | Per-job LLM override. **Read-only via this API.** |
+| `script` | string\|null | Path under `~/.hermes/scripts/`; its stdout is injected into the prompt. Read-only via this API. |
+| `no_agent` | boolean | Skip the LLM; deliver `script` stdout verbatim. Read-only via this API. |
+| `monitor_script` / `monitor_url` / `monitor_state` | string\|null / string\|null / object\|null | **New.** Watchdog/monitor configuration. Always `null` via this API. **(Shape unprobed.)** |
+| `context_from` | string\|null | **(Unprobed.)** |
 | `schedule` | object | Tagged union on `kind` — see below. |
-| `schedule_display` | string | Human-readable (mirrors `schedule.display`). |
-| `repeat` | object | `{ "times": int\|null, "completed": int }`. `times` = max runs (`null` = unbounded); `completed` increments per run. |
-| `enabled` | boolean | `false` while paused. |
-| `state` | string | `scheduled` ↔ `paused` (no terminal state — see below). |
-| `paused_at` / `paused_reason` | string\|null | Set on pause, cleared on resume; reason `null` for manual pause. |
-| `created_at` / `next_run_at` / `last_run_at` | string\|null | **ISO-8601 with offset** (contrast Runs' epoch floats). `last_run_at` null until first run. |
-| `last_status` | string\|null | Last run outcome: `"ok"` \| `"error"` \| `null` (before first run). |
-| `last_error` / `last_delivery_error` | string\|null | Error detail from last execution / delivery. A failed agent run sets `last_error` to the **exception-prefixed** message, e.g. `"RuntimeError: Gemini HTTP 400 (INVALID_ARGUMENT): API key not valid…"` — note the `RuntimeError:` prefix (contrast a run's bare `error`). `last_delivery_error` stays null when the agent fails before delivery. |
-| `deliver` | string | `origin`, `local`, `telegram`, `discord`, `signal`, or `platform:chat_id`. **Defaults to `"local"`.** |
-| `origin` | object\|null | Originating channel for `deliver:"origin"`; **always `null` via this API** (set only by chat-platform adapters). Internal shape (not client-observable): `{platform, chat_id, thread_id?}`. |
-| `enabled_toolsets` | array\|null | Toolset allowlist; **always `null` via this API** (set only by the in-agent `cronjob` tool). Internal shape: a flat `Array<String>` of toolset names. |
-| `workdir` | string\|null | Absolute cwd; injects `AGENTS.md`/`CLAUDE.md`/`.cursorrules`. `null` = none. |
-| `profile` | string\|null | Hermes profile; `null` = scheduler's existing profile. |
+| `schedule_display` | string | Mirrors `schedule.display`. |
+| `repeat` | object | `{ "times": int\|null, "completed": int }`. One-shot jobs get `times: 1`. |
+| `enabled` | boolean | `false` while paused or completed. |
+| `state` | string | `scheduled`, `paused`, **`completed`** (exhausted), `error` (next run not computable). The last two are source-derived. |
+| `paused_at` / `paused_reason` | string\|null | Set on pause, cleared on resume. |
+| `created_at` / `next_run_at` / `last_run_at` | string\|null | **ISO-8601 with offset** (contrast Runs' epoch floats). `next_run_at` is `null` once completed. |
+| `last_status` | string\|null | `"ok"` \| `"error"` \| `null` (before first run); source-derived also `delivery_failed`, `cancelled`, `blocked_config`. |
+| `last_error` | string\|null | **Exception-prefixed**, e.g. `"RuntimeError: HTTP 401: invalid x-api-key"` (contrast a run's bare `error`). Redacted, ≤ 2000 chars. |
+| `last_delivery_error` / `last_delivery_unverified` | string\|null | Delivery outcome. `null` when the agent fails before delivery. |
+| `last_failure` | object\|null | **New.** `{ "at": <ISO-8601>, "detail": <same text as last_error> }`. Sticky across later successes (source-derived). |
+| `failure_streak` | int | **New.** Consecutive failed runs. |
+| `deliver` | string | `origin`, `local`, `telegram`, `discord`, `signal`, `platform:chat_id`, …. **Defaults to `"local"`.** Not validated. |
+| `origin` | object | **Now populated** on API-created jobs: `{ platform: "api_server", chat_id: "api", source_ip?, peer_ip?, forwarded_for?, real_ip?, user_agent?, peer_principal? }`. |
+| `enabled_toolsets` | array\|null | Always `null` via this API. |
+| `workdir` | string\|null | Read-only via this API. |
+| `timezone` | string | **New; present only when set** (e.g. `"America/New_York"`). Cron/weekly schedules compute `next_run_at` in that zone. |
+| `latest_execution` / `live_execution` | object\|null | **List responses only.** |
 
-**PATCH** mutates the full create-able field set (verified: one PATCH changed
-`name`, `repeat`, `deliver`, **and** `schedule` together — the new schedule was
-re-parsed and `next_run_at` recomputed). The read-only override fields stay ignored.
+**`profile` was removed** from the entity. Further optional keys appear only when
+set (source-derived): `grace_minutes`, `catch_up`, `wrap_response`,
+`reasoning_effort`, `failure_deliver`, `interpreter`, `attach_to_session`, and
+transient `manual_run_at` / `manual_run_prompt` / `fire_claim` / `run_claim`.
 
 #### Schedule object (tagged union on `kind`)
 
-The create `schedule` **string** is parsed into one of three stored shapes (the
-parser accepts four input syntaxes per the `500` error message):
+The `schedule` **string** is parsed into one of three stored shapes. **The
+parsing of a bare duration changed** — `"30m"` is now **recurring**:
 
-| `kind` | Stored fields | Created from |
-|--------|---------------|--------------|
-| `once` | `run_at` (ISO-8601), `display` | a bare **duration** `"30m"`/`"2h"`/`"1d"` (`run_at` = now + duration), **or** an absolute **timestamp** `"2027-02-03T14:00:00"`. One-shot. |
-| `interval` | `minutes` (int), `display` | `"every 30m"`/`"every 2h"`. Recurring. |
-| `cron` | `expr` (string), `display` | a cron expression `"0 9 * * *"` (`expr` == `display`). Recurring. |
+| Input | Stored `schedule` | `repeat.times` |
+|-------|-------------------|----------------|
+| `"30m"` (bare duration) | `{ kind: "interval", minutes: 30, display: "every 30m" }` | `null` |
+| `"every 2h"` | `{ kind: "interval", minutes: 120, display: "every 120m" }` | `null` |
+| `"in 2h"` | `{ kind: "once", run_at: <ISO-8601>, display: "once in 2h" }` | `1` |
+| `"2027-02-03T14:00:00"` | `{ kind: "once", run_at: "2027-02-03T14:00:00-08:00", display: "once at 2027-02-03 14:00" }` | `1` |
+| `"every monday 9am"` | `{ kind: "cron", expr: "0 9 * * 1", display: "every monday 9am" }` | `null` |
+| `"weekdays at 9am"` | `{ kind: "cron", expr: "0 9 * * 1-5", display: "weekdays at 9am" }` | `null` |
+| `"0 9 * * *"` | `{ kind: "cron", expr: "0 9 * * *", display: "0 9 * * *" }` | `null` |
 
-#### Run lifecycle (verified live 2026-05-24)
+`display` is no longer always the input string. An absolute timestamp is
+interpreted in the server's local zone even when `timezone` is set (observed).
+
+#### Run lifecycle
 
 - `scheduled` — active, waiting for `next_run_at`. `paused` — via `/pause`;
   `/resume` returns it to `scheduled` and recomputes `next_run_at`.
-- **No lingering terminal `state` — exhausted jobs are DELETED** (the key client
-  implication):
-  - A **`once`** job is removed after it fires → `GET` returns `404` and it drops
-    off the list. No `completed`/`done` state to observe.
-  - A **capped recurring** job (`repeat.times` set) runs `times` times then is
-    removed (verified `repeat:2`: survived after run #1 at `completed:1`, deleted
-    after run #2).
-  - An **uncapped recurring** job (`repeat.times: null`) just increments
-    `repeat.completed` and stays `scheduled` with `next_run_at` recomputed.
-- A **successful run** sets `last_run_at`, `last_status:"ok"`, leaves
-  `last_error`/`last_delivery_error` null, and bumps `repeat.completed`.
-- A **failed run** sets `last_status:"error"` and `last_error` (exception-prefixed —
-  see the entity table), still bumps `repeat.completed`, and leaves a recurring job
-  `state:"scheduled"` (a failed run does **not** disable it).
-- **`/run` and the scheduler are asynchronous:** the gateway's in-process scheduler
-  picks the job up on a later tick (~20s observed), not instantly. It also **fires
-  overdue jobs on startup** (a job whose persisted `next_run_at` was in the past
-  ran shortly after the gateway came up, then recomputed its next occurrence).
+- **Exhausted jobs are no longer deleted** (source-derived; changed from
+  2026-05): a fired `once` job or a capped recurring job that reaches
+  `repeat.times` is kept as `state: "completed"`, `enabled: false`, `next_run_at:
+  null`. It drops off the default list (it is disabled) but `GET` still works
+  until a retention sweep prunes it.
+- An **uncapped recurring** job increments `repeat.completed` and stays
+  `scheduled`.
+- A **successful run** sets `last_run_at`, `last_status: "ok"`, and bumps
+  `repeat.completed`.
+- A **failed scheduled run** sets `last_status: "error"`, `last_error`,
+  `last_failure`, and increments `failure_streak`; a recurring job stays
+  `scheduled`. A failed **`/run` extra fire** (verified) records the same fields
+  but leaves `repeat.completed` unchanged.
+- **The scheduler is asynchronous:** it picks up due jobs on a later tick, not
+  instantly. It also fires overdue jobs on startup (carried over, not re-verified).
 
 ---
 
@@ -793,17 +1053,22 @@ parser accepts four input syntaxes per the `500` error message):
 
 - **System prompts:** frontend system messages/instructions layer atop the core
   agent prompt; tools, memory, and skills are preserved.
-- **The `model` field is cosmetic** — the actual LLM is configured server-side.
-  Clients may omit it.
+- **The `model` field is mostly cosmetic** — the LLM is configured server-side,
+  but `model` can select a configured `model_routes` alias, and `provider` /
+  `model_options` can steer the turn (source-derived). Clients may omit them.
 - **No file uploads** — inline images only (`image_url` for chat, `input_image`
   for responses).
-- **Multi-user:** separate profiles run on separate ports with separate keys; each
-  advertises its model id as the profile name.
+- **Multi-user:** separate profiles are served by one host gateway under
+  `/p/<profile>/` with per-profile keys, or as standalone `--force` gateways on
+  separate ports. Each advertises its model id as the profile name.
 - **Proxy mode:** another gateway can point `GATEWAY_PROXY_URL` at this server to
   relay messages (split deployments).
 
 ## Related documentation (not yet captured)
 
+- New server surface: `/api/sessions*` (session resources, chat, fork, model
+  lock), `/v1/skills`, `/v1/toolsets`, `/api/model/options`,
+  `/v1/room-members/*`, `/api/cron/fire`.
 - Open WebUI integration: `/docs/user-guide/messaging/open-webui`
 - Security / approvals: `/docs/user-guide/security`
 - Profiles: `/docs/user-guide/profiles`

@@ -72,11 +72,19 @@ provenance convention.
 
 **Prerequisite:** the `hermes` CLI must be installed and a `hermes-test` profile
 must exist (`hermes profile list` to check) — the same profile the integration
-tests use. Defaults: profile `hermes-test`, port `10099`.
+tests use. Defaults: profile `hermes-test`, port `10099`. The profile must set
+`approvals.mode: manual` in its `config.yaml` (the shipped default, `smart`,
+auto-approves the commands the approval probes/tests rely on being gated).
+
+Hermes (v0.23+) runs one gateway per host from the `default` profile and refuses
+a standalone gateway for any other profile unless given `--force`; pass
+`--force` to `toys gateway start` to start a hermes-test gateway (Hermes says
+`--force` also overrides a host gateway that is already running, though that was
+only tested with the default gateway stopped).
 
 **Lifecycle (start once, probe many times):**
 
-- `toys gateway start [--profile=hermes-test] [--port=10099] [--key=KEY]` —
+- `toys gateway start --force [--profile=hermes-test] [--port=10099] [--key=KEY]` —
   spawns `hermes -p <profile> gateway run` as a **detached background process**,
   polls `/health`, and records `{pid, port, profile, base_url, key}` in the
   gitignored `tmp/gateway-state.json`. The server key resolves from `--key`,
@@ -112,7 +120,7 @@ Add `--stream` *and* set `"stream": true` in the body for a raw `probe`; the
 **Example flow:**
 
 ```sh
-toys gateway start
+toys gateway start --force
 toys gateway capabilities                       # advertised endpoints + feature matrix
 toys gateway probe POST /v1/responses --body '{"input":"hello"}'
 toys gateway respond "hello" --stream           # see the named SSE event sequence
@@ -121,7 +129,7 @@ toys gateway stop
 
 **Notes / gotchas:**
 
-- `hermes-test` runs a **real model** (e.g. `gemini-flash-lite`), so
+- `hermes-test` runs a **real model** (e.g. `claude-sonnet-5-5`), so
   `chat`/`respond`/`runs` make real LLM calls (latency, cost, network).
   Discovery (`models`, `capabilities`, `health`) is cheap and offline-friendly.
 - The default port `10099` is also what `toys test --integration-port=10099`
