@@ -24,6 +24,11 @@ end
 flag :key, "--key=KEY" do
   desc "The server API key (default: $API_SERVER_KEY, or a generated key)"
 end
+flag :force, "--force" do
+  desc "Pass --force to `hermes gateway run`. Required for a non-default " \
+       "profile such as hermes-test: Hermes otherwise runs one gateway per host " \
+       "(from the default profile) and refuses a per-profile gateway."
+end
 
 def run
   existing = HermesGateway.read_state(context_directory)
@@ -38,6 +43,7 @@ def run
   ::FileUtils.mkdir_p(::File.dirname(log))
 
   cmd = ["hermes", "-p", profile, "gateway", "run"]
+  cmd << "--force" if force
   env = {"API_SERVER_PORT" => port.to_s, "API_SERVER_KEY" => server_key}
   $stderr.puts("Starting: #{cmd.join(' ')} (port #{port}, profile #{profile})")
   pid = ::Process.spawn(env, *cmd, out: [log, "w"], err: [:child, :out])
