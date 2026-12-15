@@ -124,7 +124,8 @@ as best-effort. Observed cases:
 | `404` | `run_not_found` | Unknown or evicted run on any `/v1/runs/{id}*` route: `"Run not found: …"`. Existence is checked **before** the body. |
 | `400` | `invalid_params` | Run approval/clarify with a malformed body or bad `choice` (message is also `"invalid_params"`). |
 | `409` | `stale_generation`, `approval_not_pending`, `unknown_execution`, `admission_conflict`, … | Run-control and admission refusals. **Message equals the code.** |
-| `409` | `admission_conflict` | Chat/Responses `Idempotency-Key` reused with a different payload. |
+| `409` | `admission_conflict` | Chat/Responses `Idempotency-Key` reused with a different payload. A **streaming chat** conflict is in-band instead (a `200` stream ending in an error chunk; see Idempotency-Key). |
+| `409` | `unknown_execution` | Also: a Responses `Idempotency-Key` reused before its first attempt settled (source-derived). |
 | `409` | `idempotency_key_conflict` | `/v1/runs` `Idempotency-Key` reused with a different payload: `"Idempotency-Key was already used with a different request payload"`. |
 | `400` | `invalid_idempotency_key` | `Idempotency-Key` not 1–255 visible ASCII chars. |
 
@@ -195,15 +196,43 @@ substantially in v0.23: it is now **durable** and honored on **runs** too.
   there is **no replay header**, so a caller cannot detect a cache hit.
 - Same key + different payload → **`409 admission_conflict`**. It is no longer
   last-write-wins.
-- Fingerprint fields (source-derived): `model, provider, model_options, messages,
-  tools, tool_choice, stream, hermes_notification_category`.
+- **Streaming honors the key too** (verified 2026-12-14). Under the session
+  authority the key becomes the turn's durable admission id (`request_id`) on
+  both paths, so streaming and non-streaming **share one record**:
+  - Same key on a repeat stream → a **replayed SSE stream**, no model call
+    (~0.2 s vs ~2.5 s). It is a normal-looking stream: a role chunk, **one**
+    content chunk with the whole final text (source-derived: a replay fires no
+    deltas, so the writer emits the stored final text once), and the final
+    chunk with `finish_reason` and the original `usage`, then `[DONE]`. The
+    replay emits no `hermes.tool.progress` frames (source-derived). As on the
+    non-streaming path, the replay gets a **fresh `id`/`created`** and carries
+    no replay header.
+  - **Cross-mode replays work both ways:** a non-streaming request replays a
+    key first used by a stream (7 ms), and a stream replays a key first used
+    non-streaming. Transport mode is **not** part of the identity.
+  - Same key + different payload on a **stream** is **not a 409**. The stream
+    opens with `200` (the admission happens inside it), sends the role chunk,
+    and then a final chunk with `finish_reason: "error"`, zero `usage`,
+    `error: {"message": "admission_conflict", "type": "AuthorityRefusal"}`, and
+    `hermes: {completed: true, partial: false, failed: true, error:
+    "admission_conflict", error_code: "agent_error"}`, then `[DONE]`.
+- The `stream`-inclusive fingerprint list in the source (`model, provider,
+  model_options, messages, tools, tool_choice, stream,
+  hermes_notification_category`) applies only to the pre-session-authority
+  in-memory cache, which v0.23 does not use. Under the authority, the identity
+  is the admission payload (messages, settings, relay `metadata`; source-derived).
 
 **Responses** (`POST /v1/responses`):
 - Same key + same payload → the **identical stored response** (same `id`, same
   `created_at`) with no model call (~3 ms). Streaming and non-streaming **share
   one record**: a streaming request with a key already used non-streaming
   replays the recorded response as SSE frames (same id).
-- Same key + different payload → **`409 admission_conflict`**.
+- Same key + different payload → **`409 admission_conflict`**, on streams
+  too: the key is checked **before** the SSE response opens (source-derived),
+  unlike Chat.
+- Same key while the first attempt has **not settled** (still running, or its
+  outcome is unknown) → **`409 unknown_execution`**. The server never re-runs a
+  request that may already have executed (source-derived).
 - A keyed response's `message` output item carries an `id` (`msg_…`); unkeyed
   ones don't (see Representation differences).
 - A key stays spent even after the response is deleted or evicted
@@ -461,7 +490,7 @@ the session headers above).
 | `tools` / `tool_choice` | — | optional | Accepted (part of the idempotency fingerprint); tools execute server-side regardless. |
 | `n` | int | optional | **Ignored** — the server always returns a single `choices[0]` (source-confirmed 2026-12-06: never read). |
 
-Honors `Idempotency-Key` and the session headers.
+Honors `Idempotency-Key` (streaming and non-streaming; see Idempotency-Key) and the session headers.
 
 **Non-streaming response** — standard `chat.completion`, **always one choice**.
 `usage` uses `prompt_tokens`/`completion_tokens` (**contrast** the Responses API).
