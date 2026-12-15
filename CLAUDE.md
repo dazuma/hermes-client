@@ -161,7 +161,7 @@ Key facts the client must accommodate:
 
 ### Issue tracker
 
-Local markdown under the gitignored `.scratch/` by default; selected issues are promoted to GitHub Issues (`dazuma/hermes-client`) on request, and the local file is deleted. See `docs/agents/issue-tracker.md`.
+Local markdown under the gitignored `.scratch/` by default; selected issues are promoted to GitHub Issues (`dazuma/hermes-client`) on request, and the local file is deleted. Because `.scratch/` is gitignored, it exists only in the main checkout, not in `.claude/worktrees/*` worktrees: a worktree session reads tickets from the main checkout's `.scratch/` and asks before writing there. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
