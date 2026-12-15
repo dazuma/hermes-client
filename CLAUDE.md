@@ -10,18 +10,18 @@ resource: the `health`, `capabilities`, `models`, `chat` (incl. streaming),
 implemented** — the full planned resource surface is in place (verified against
 the live `hermes-test` gateway, including jobs CRUD/pause/resume/trigger). The
 tooling, packaging, and CI are fully set up. Remaining work is refinement
-(see the "Known limitations & deferred work" section of `devdocs/DESIGN.md`),
+(see the "Known limitations & deferred work" section of `docs/dev/DESIGN.md`),
 not new resources.
 
-**Read [`devdocs/DESIGN.md`](devdocs/DESIGN.md) first.** It specifies the
+**Read [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) first.** It specifies the
 conventions, namespacing, resource API, return-value/streaming/error models,
 and internal layering the implementation should follow. It is the source of
 truth for client **design** decisions; keep it updated as the design evolves.
-Its companion [`devdocs/hermes-api-server.md`](devdocs/hermes-api-server.md) is
+Its companion [`docs/dev/hermes-api-server.md`](docs/dev/hermes-api-server.md) is
 the **server wire reference** (endpoints, request/response shapes, error
 envelopes, SSE framing, observed behavior). Keep the scope split: server wire
 facts live in the wire reference and are cross-referenced from `DESIGN.md`, not
-duplicated. (`devdocs/` is excluded from the packaged gem.)
+duplicated. (`docs/dev/` is excluded from the packaged gem.)
 
 ## Commands
 
@@ -49,7 +49,7 @@ one. Tests use minitest (`test/helper.rb` sets up autorun, focus, and rg).
 - **Dependencies:** the client is built on the [`http`](https://github.com/httprb/http) gem (`~> 6.0`) for HTTP requests. Server-Sent Event streams are parsed in-house (`HermesAgent::Client::Stream`) over the same `http` connection, so there is no separate SSE dependency.
 - **Ruby support:** `required_ruby_version >= 3.4`. All files use `# frozen_string_literal: true`.
 - **Docs as a gate:** because `toys yardoc` fails on undocumented objects, document public API as you add it.
-- **Commit messages:** Use Conventional Commits prefixes. Use `chore:` for changes that are not shipped in the packaged gem (e.g. `devdocs/`, tooling, CI), and reserve `feat:`/`fix:`/etc. for changes to the gem's user-visible code. Use `docs:` for documentation-only changes — including edits to **shipped** YARD comments in `lib/` (the published API docs), which are not `chore:` because they ship, but not `feat:`/`fix:` because they change no behavior.
+- **Commit messages:** Use Conventional Commits prefixes. Use `chore:` for changes that are not shipped in the packaged gem (e.g. `docs/dev/`, tooling, CI), and reserve `feat:`/`fix:`/etc. for changes to the gem's user-visible code. Use `docs:` for documentation-only changes — including edits to **shipped** YARD comments in `lib/` (the published API docs), which are not `chore:` because they ship, but not `feat:`/`fix:` because they change no behavior.
 - **Top-level constant references:** prefix references to Ruby core/stdlib and external-gem constants with a leading `::` (e.g. `::Hash`, `::JSON`, `::HTTP`, `::ENV`, `::StandardError`). This applies to **constant** references only — **not** to YARD type annotations in comments (write `@return [String]`, not `[::String]`), **not** to the gem's own constants (referenced relatively, e.g. `Entities::Job`, `Run`), and **not** to method calls such as `Kernel#Array` (`Array(x)`, never `::Array(x)` — `::` prefixes constants, not methods).
 
 ## Testing conventions
@@ -61,13 +61,13 @@ one. Tests use minitest (`test/helper.rb` sets up autorun, focus, and rg).
 ## Exploring real server behavior (`toys gateway`)
 
 The published API docs are thin on request/response field details and SSE event
-shapes, so `devdocs/hermes-api-server.md`'s field lists are best-effort. The `toys gateway`
+shapes, so `docs/dev/hermes-api-server.md`'s field lists are best-effort. The `toys gateway`
 tools exist to resolve those gaps empirically: they spin up a local gateway and
 hit its endpoints with **raw HTTP**, printing prettified JSON (and raw SSE
 frames). They deliberately **bypass the client library** so you see the server's
 unvarnished wire format — not whatever the entity wrappers would surface. Use
 them to answer "what does the server actually return?", then fold durable
-findings into `devdocs/hermes-api-server.md` (the wire reference), following its
+findings into `docs/dev/hermes-api-server.md` (the wire reference), following its
 provenance convention.
 
 **Prerequisite:** the `hermes` CLI must be installed and a `hermes-test` profile
@@ -79,8 +79,10 @@ auto-approves the commands the approval probes/tests rely on being gated).
 Hermes (v0.23+) runs one gateway per host from the `default` profile and refuses
 a standalone gateway for any other profile unless given `--force`; pass
 `--force` to `toys gateway start` to start a hermes-test gateway (Hermes says
-`--force` also overrides a host gateway that is already running, though that was
-only tested with the default gateway stopped).
+`--force` also overrides a host gateway that is already running. In practice, on
+2026-12-14 a `--force` hermes-test gateway on port 10099 ran alongside a running
+default gateway without disturbing it, but still ask before starting one while
+the default gateway is up).
 
 **Lifecycle (start once, probe many times):**
 

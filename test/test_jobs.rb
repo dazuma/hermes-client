@@ -82,7 +82,7 @@ describe ::HermesAgent::Client::Entities::JobSchedule do
 end
 
 describe ::HermesAgent::Client::Entities::Job do
-  # The full entity shape observed against hermes-test (devdocs).
+  # The full entity shape observed against hermes-test (docs/dev).
   let(:job_hash) do
     {
       "id" => "0ec925dc7192",
