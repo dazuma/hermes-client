@@ -28,7 +28,7 @@ module HermesAgent
         require "exec_service"
         puts "Starting test gateway on port #{port}"
         self.integration_api_key = ::SecureRandom.hex(24)
-        cmd = ["hermes", "-p", profile, "gateway", "run"]
+        cmd = ["hermes", "-p", profile, "gateway", "run", "--force"]
         env = {"API_SERVER_PORT" => port, "API_SERVER_KEY" => integration_api_key}
         gateway = ::ExecService.new.exec(cmd, background: true, env: env)
         puts "Launched test gateway with PID=#{gateway.pid}"
