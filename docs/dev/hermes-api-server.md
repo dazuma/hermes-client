@@ -134,8 +134,20 @@ rate_limit_exceeded` with `Retry-After: 1` (concurrent-run cap); `503
 gateway_draining`, `config_backend_unavailable`, `storage_unavailable`,
 `runtime_draining`, `chain_moved` (with `Retry-After`), and `admission_queued`
 (with `x-should-retry: false`); `502` (`server_error` / `agent_incomplete`) when
-a non-streaming chat turn fails hard, with `error.hermes: {completed, partial,
-failed}`.
+a non-streaming chat turn fails hard (see Chat Completions › Partial and failed
+turns).
+
+**`Retry-After` values** (source-derived, `gateway/platforms/api_server*.py`).
+Every one of these refuses the request **before admitting it**:
+
+| Status / code | `Retry-After` | Where |
+|---------------|---------------|-------|
+| `503 gateway_draining` | `1` | Any admitting route while the gateway drains. |
+| `429 rate_limit_exceeded` | `1` | Concurrent-run cap. |
+| `503 runtime_draining` / `storage_unavailable` / `chain_moved` | `1` | Session-authority store refusals (every 503 from that path except `admission_queued`). |
+| `503 profile_parked` | `30` | A delivery routed to a parked profile (platform event dispatch). Envelope `type: "server_error"`. |
+| `503` `"gateway unreachable; retry"` / `"hermes is paused (ESTOP)"` | `60` | The cron fire path (`/api/cron/fire`), while the gateway is still starting or is ESTOP-paused. Flat `{error, job_id}` body. |
+| `503 admission_queued` | none (`x-should-retry: false`) | Accepted and queued for the next owner, so **not** retryable. |
 
 **2. Jobs business errors — FLAT string JSON.** The `/api/jobs` handlers return
 a bare-string envelope — **no `type`/`code`/`param`**:
@@ -174,7 +186,7 @@ events **differently**, so the client's stream parser must branch by endpoint:
 
 | Endpoint | SSE `event:` line? | Type carried in | Other lines | Terminator |
 |----------|--------------------|-----------------|-------------|------------|
-| Chat completions | No, except named Hermes frames (`hermes.tool.progress`; source-derived: `hermes.status`, `approval.request`) | n/a — frames are `chat.completion.chunk` objects | `: keepalive` comments (source-derived) | literal `data: [DONE]` |
+| Chat completions | No, except named Hermes frames (`hermes.tool.progress`, `approval.request`; source-derived: `hermes.status`) | n/a — frames are `chat.completion.chunk` objects | `: keepalive` comments (source-derived) | literal `data: [DONE]` |
 | Responses | **Yes** — `event: <type>` on every frame (new in v0.23) | also a `type` field in each `data:` payload (+ 0-based `sequence_number`) | `: keepalive` comments (source-derived) | none — stream ends after the terminal event |
 | Runs events | No | an `"event"` string field in each `data:` payload | **`id: <seq>`** on every frame; `: open` first, `: stream closed` last, `: keepalive` | none — stream ends after the terminal frame |
 
@@ -420,6 +432,11 @@ Notes:
 At the **root**, not under `/v1` (`/v1/health` also works). Cheap,
 offline-friendly.
 
+**Auth differs between the two** (verified 2026-12-14 by the integration
+inventory; the gateway source docstring says "Bearer auth"): `GET /health` needs
+**no** key, while `GET /health/detailed` **requires** the Bearer key and
+answers `401 gateway_auth_failed` without it. Before v0.23 both were open.
+
 ```json
 // GET /health
 { "status": "ok", "platform": "hermes-agent", "version": "0.23.6" }
@@ -509,18 +526,44 @@ Honors `Idempotency-Key` (streaming and non-streaming; see Idempotency-Key) and 
 }
 ```
 
-Source-derived additions: `message.reasoning_content` (optional); `finish_reason`
-∈ `stop | length | error | cancelled`; on a partial result a top-level `hermes:
-{completed, partial, failed, error, error_code}` object and `X-Hermes-Completed` /
-`X-Hermes-Partial` / `X-Hermes-Error` response headers.
+`finish_reason` ∈ `stop | length | error | cancelled` (source-derived).
+
+**Reasoning** (source-derived): `message.reasoning_content` is the turn's
+reasoning parts joined with `"\n\n"`. The key is **omitted** when the turn had
+no reasoning. Streaming sends it as `delta.reasoning_content` chunks instead.
+
+#### Partial and failed turns (source-derived)
+
+A non-streaming turn that doesn't finish cleanly takes one of two shapes:
+
+- **Hard fail** (no text, and the turn failed or is partial) → **`502`**:
+
+  ```json
+  { "error": { "message": "…", "type": "server_error", "code": "agent_incomplete",
+               "hermes": { "completed": false, "partial": false, "failed": true } } }
+  ```
+
+  `message` is empty when presentation is muted. `X-Hermes-Completed: false` and
+  `X-Hermes-Partial` are set.
+- **Soft partial** (some text) → **`200`**, with `finish_reason` `length`
+  (truncation or budget exhausted), `error`, or `cancelled`, and a top-level
+  `hermes: {completed, partial, failed, error, error_code}`. `error_code` ∈
+  `agent_error | output_truncated | iteration_budget_exhausted`; `error` may be
+  an empty string. `X-Hermes-Completed` / `X-Hermes-Partial` / `X-Hermes-Error`
+  are set (`X-Hermes-Error` is capped at 200 characters).
+
+The `X-Hermes-*` result headers appear **only** on these two non-streaming
+shapes, **never on streams**.
 
 **Streaming** — **unnamed** SSE frames whose `data:` is a `chat.completion.chunk`.
 First chunk carries `delta.role`, subsequent chunks `delta.content`, the final
 chunk has an empty `delta`, `finish_reason: "stop"`, and a `usage` block. All
 chunks share one stable `id`. Terminates with a literal `data: [DONE]`.
-Source-derived: `delta.reasoning_content` chunks may appear; a failed turn's final
-chunk can carry `error: {message, type}` and `hermes`, and a mid-stream crash
-sends `finish_reason: "error"` then `[DONE]`.
+Source-derived: `delta.reasoning_content` chunks may appear. When
+`finish_reason != "stop"`, the final chunk carries `hermes` (the shape above),
+plus `error: {message, type}` when there is an error message. That `type` is
+the **exception class name** or `"agent_error"`. A mid-stream crash sends a bare
+`finish_reason: "error"` chunk (no `error`, no `hermes`) and then `[DONE]`.
 
 - **`hermes.tool.progress`** — a **named** frame (`event: hermes.tool.progress`)
   surfacing server-side tool execution so it doesn't pollute assistant text.
@@ -534,13 +577,40 @@ sends `finish_reason: "error"` then `[DONE]`.
   "status": "running" }`. `status` is **lifecycle only**, not success/failure.
   These frames are **not** `chat.completion.chunk`s. Tools whose name starts with
   `_` are suppressed, and the frames can be disabled by config (source-derived).
-- **`hermes.status`** — named frame `{ kind, text }` (source-derived).
-- **`approval.request`** — streaming chat can now surface approvals
-  (source-derived): a named frame `{ event: "approval.request", run_id:
-  <the chatcmpl id>, timestamp, session_id, choices, command?, description?, … }`,
-  answered via `POST /v1/runs/{chatcmpl-id}/approval` (see Runs approval) while
-  the turn is live; afterwards that returns `409`. Non-streaming chat has no
-  approval hook.
+- **`hermes.status`** — named frame `{ kind, text }` (source-derived). No
+  `type`, no `sequence_number`. `kind` is free-form (`lifecycle`, `compacted`,
+  …). Situational: provider wait, compaction, fallback.
+- **`approval.request`** — a named frame (`event: approval.request`) surfacing a
+  gated command mid-turn (verified 2026-12-14, deny path). The gateway
+  **rewrites** the prompt dict before it reaches the chat stream: `kind` is
+  dropped, `prompt_id` is renamed **`request_id`**, `choices` is recomputed, and
+  `allow_session` / `allow_permanent` are added. `execution_generation`,
+  `command`, `description`, and `timeout_s` / `edit` (when present) are kept. The
+  envelope adds `event`, `run_id` (the **`chatcmpl-…` id**), `timestamp`, and
+  `session_id`. There is **no `seq`**. Observed (key order as sent; values
+  elided):
+
+  ```json
+  { "execution_generation": 1, "command": "…", "description": "…",
+    "request_id": "90b6…", "allow_session": true, "allow_permanent": true,
+    "event": "approval.request", "run_id": "chatcmpl-…", "timestamp": …,
+    "session_id": "…", "choices": ["once", "session", "always", "deny"] }
+  ```
+
+  So it is **not** the Runs `approval.request` / `pending_controls` dict (which
+  keep `kind` and `prompt_id`). **Answer** it while the turn is live with
+  `POST /v1/runs/{chatcmpl-id}/approval` and exactly the Runs body `{request_id,
+  execution_generation, choice}` → `{run_id, status: "resolved", prompt_id}`.
+  The turn then continues and ends normally (`finish_reason: "stop"`,
+  `[DONE]`). **After the turn ends**, the same POST answers **`409` code
+  `not_found`** (the chatcmpl→admission alias is gone), **not**
+  `approval_not_pending`. Non-streaming chat has no approval hook.
+- **Polling a live chat turn** (verified 2026-12-14): while a streaming chat
+  turn is live, `GET /v1/runs/{chatcmpl-id}` returns a full run poll
+  (`status: "waiting_for_approval"`, `admission_id`, `execution_generation`, and
+  `pending_controls` holding the Runs-style prompt dict with `kind` and
+  `prompt_id`). After the turn it returns a sparse record (`status:
+  "completed"`, `session_id`, `last_event`, timestamps).
 
 ### Responses API — `POST` / `GET` / `DELETE` `/v1/responses`
 
@@ -629,11 +699,23 @@ event (`response.completed`; source-derived alternatives `response.failed`,
   `response.completed.output`. `call_id` is the provider's tool-call id
   (`toolu_…` here). The `arguments` JSON string arrives **whole** in the `added`
   event (no argument-delta streaming). `status` is lifecycle-only.
-- Source-derived additions: `reasoning` output items (`rs_…`, `summary:
-  [{type: "summary_text", text}]`) with `response.reasoning_summary_part.added/done`
-  and `response.reasoning_summary_text.delta/done` events (these items also appear
-  in non-streaming output); `message` items with `"phase": "commentary"`; named
-  `hermes.status` events.
+- **Reasoning** (source-derived): one `reasoning` output item per thinking
+  burst, `{ id: "rs_…", type: "reasoning", status, summary: [{ type:
+  "summary_text", text }] }`. Streamed as `response.output_item.added` →
+  `response.reasoning_summary_part.added` →
+  `response.reasoning_summary_text.delta` (one per delta) →
+  `response.reasoning_summary_text.done` →
+  `response.reasoning_summary_part.done` → `response.output_item.done`. These
+  events carry `item_id`, `output_index`, and `summary_index` (always `0`), plus
+  `delta` (text delta), `text` (text done), or `part: { type: "summary_text",
+  text }` (part added/done). Reasoning items also appear in **non-streaming**
+  output.
+- **Commentary** (source-derived): a mid-turn `message` item with `"phase":
+  "commentary"`. It appears **only when streaming** (in the item events and in
+  `response.completed.output`), and the server keeps it out of the final answer
+  text.
+- **`hermes.status`** (source-derived): a named event `{ kind, text }`, as on
+  Chat. Even here it has **no `type` and no `sequence_number`**.
 - **Representation differences** (same logical data, different shape by how the
   response was produced) — verified 2026-12-06:
 
@@ -777,12 +859,26 @@ Subscribing *after* creation **replays from the first event**; there is **no
 requested point has rolled off, a `replay.truncated` event `{oldest_retained_seq,
 requested_seq?}` is sent first (source-derived).
 
+Resume and lifetime details (source-derived, `gateway/platforms/api_server*.py`):
+
+- `Last-Event-ID` **takes precedence** over `?last_seq=` when both are sent. A
+  non-integer value is treated as "from the start", and values below `-1` are
+  clamped to `-1`.
+- `replay.truncated` is written **without** an `id:` line and **without** a
+  `seq` field. `requested_seq` is present only when the caller sent a position.
+- **Slow subscribers:** past 256 queued events the server closes the stream
+  **without** `: stream closed`.
+- **Buffer expiry:** with no subscriber attached, the event buffer is swept
+  300 s after the run was created (sweep interval 60 s). After that the events
+  endpoint returns `404` while the poll (`GET /v1/runs/{id}`) still works.
+- On a normal end, the terminal `run.*` event **precedes** `: stream closed`.
+
 | `event` | Extra fields | Meaning |
 |---------|--------------|---------|
 | `tool.started` | `tool` (e.g. `terminal`), `preview` (e.g. `date`), `tool_call_id` | Tool invocation begins. |
 | `tool.completed` | `tool`, `duration`, `error` (boolean), `tool_call_id`, `preview` | Tool finished. `error` is the **result** signal: a failing command, a **denied** approval, or an interrupted tool give `error: true`. **`duration` is always `0` and `preview` always `""`** on the current gateway (the authority path doesn't pass them). |
 | `message.delta` | `delta` (chunk) | Incremental assistant text. |
-| `run.completed` | `output`, `usage`, `runtime`, `completed` (true), `partial`, `interrupted`; optional `turn_exit_reason`, `pending_steer` | Terminal (success). |
+| `run.completed` | `output`, `usage`, `runtime`, `completed` (true), `partial`, `interrupted`; optional `turn_exit_reason`, `pending_steer` | Terminal (success). `pending_steer` (string or null; source-derived) is undelivered steer text for the client to replay. It is added only when set, on **every** terminal `run.*` event and terminal poll. |
 | `run.cancelled` | `completed`, `partial`, `interrupted`, `turn_exit_reason` (e.g. `"interrupted_by_user"`) | Terminal, after `stop`. No `output`/`usage` in the event. |
 | `run.failed` | `error` (string, e.g. `"HTTP 401: invalid x-api-key"`), `completed`, `partial`, `interrupted` | Terminal. Replays as the only frame when the first model call fails. A budget/partial failure also carries `output`, `usage`, `runtime`, `turn_exit_reason` (source-derived). |
 | `approval.request` | `kind: "approval"`, `prompt_id`, `execution_generation`, `command`, `description`, `choices[]`; optional `timeout_s`, `edit` | Dangerous command gated; run parks at `waiting_for_approval`. |
@@ -882,7 +978,9 @@ Flow (verified 2026-12-06, deny path):
    { "run_id": "run_…", "status": "resolved", "prompt_id": "3c5ee5ee7cc44ad0ada429a0229e997a" }
    ```
 
-   (`status: "already_resolved"` is also possible; source-derived.) Errors:
+   (`status: "already_resolved"` is also possible; source-derived.) The same
+   endpoint also answers a **streaming chat** approval, with the `chatcmpl-…` id
+   as `{run_id}` (see Chat Completions › `approval.request`). Errors:
 
    | Case | Response |
    |------|----------|
@@ -1023,7 +1121,8 @@ toys gateway probe POST /api/jobs \
 | `created_at` / `next_run_at` / `last_run_at` | string\|null | **ISO-8601 with offset** (contrast Runs' epoch floats). `next_run_at` is `null` once completed. |
 | `last_status` | string\|null | `"ok"` \| `"error"` \| `null` (before first run); source-derived also `delivery_failed`, `cancelled`, `blocked_config`. |
 | `last_error` | string\|null | **Exception-prefixed**, e.g. `"RuntimeError: HTTP 401: invalid x-api-key"` (contrast a run's bare `error`). Redacted, ≤ 2000 chars. |
-| `last_delivery_error` / `last_delivery_unverified` | string\|null | Delivery outcome. `null` when the agent fails before delivery. |
+| `last_delivery_error` | string\|null | Delivery outcome. `null` when the agent fails before delivery. |
+| `last_delivery_unverified` | array\|null | A **list of target strings** (e.g. `["slack:C0123456"]`) whose delivery wasn't confirmed, or `null` (source-derived: `hermes_cli/cron.py` and the relay tests; the earlier `string\|null` was wrong). |
 | `last_failure` | object\|null | **New.** `{ "at": <ISO-8601>, "detail": <same text as last_error> }`. Sticky across later successes (source-derived). |
 | `failure_streak` | int | **New.** Consecutive failed runs. |
 | `deliver` | string | `origin`, `local`, `telegram`, `discord`, `signal`, `platform:chat_id`, …. **Defaults to `"local"`.** Not validated. |
@@ -1031,7 +1130,23 @@ toys gateway probe POST /api/jobs \
 | `enabled_toolsets` | array\|null | Always `null` via this API. |
 | `workdir` | string\|null | Read-only via this API. |
 | `timezone` | string | **New; present only when set** (e.g. `"America/New_York"`). Cron/weekly schedules compute `next_run_at` in that zone. |
-| `latest_execution` / `live_execution` | object\|null | **List responses only.** |
+| `latest_execution` / `live_execution` | object\|null | **List responses only.** `null` when idle. A `cron/executions` row (source-derived, `cron/executions.py`); see below. |
+
+**Execution row** (`latest_execution` / `live_execution`; source-derived):
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` / `job_id` | string | |
+| `source` | string | |
+| `status` | string | `claimed`, `running`, `completed`, `failed`, `unknown`, `cancelled`, `missed`. |
+| `claimed_at` | string | ISO-8601. |
+| `started_at` / `finished_at` | string\|null | ISO-8601. |
+| `error` | string\|null | |
+| `process_id` | string | |
+| `pid` | int | |
+| `process_started_at` | int\|null | |
+| `handoff_pending` | int | SQLite **`0`/`1` integer**, not a JSON boolean. |
+| `handoff_started_at` | float\|null | Epoch seconds. |
 
 **`profile` was removed** from the entity. Further optional keys appear only when
 set (source-derived): `grace_minutes`, `catch_up`, `wrap_response`,

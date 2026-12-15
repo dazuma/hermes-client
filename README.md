@@ -52,7 +52,8 @@ for released gems.
 
 ## Requirements and status
 
-`hermes-client` requires Ruby 3.4 or later.
+`hermes-client` requires Ruby 3.4 or later, and a server running Hermes Agent
+v0.23 or later (verified against v0.23.6).
 
 The gem can be considered alpha quality. Initial development is complete, but
 the library has seen minimal real-world testing, and it may experience
