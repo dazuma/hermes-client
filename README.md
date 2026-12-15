@@ -77,7 +77,7 @@ As of late May, 2026, the documentation provided by Hermes is fairly thin, and
 the developer had to cobble together an understanding of the API interfaces and
 protocols from various sources, including the Hermes source and empirical
 probing of a live gateway. Documents related to our findings are available in
-the `devdocs` directory, and some Toys-based probing tools are also included in
+the `docs/dev` directory, and some Toys-based probing tools are also included in
 this repository. (These are not included in the gem distribution.)
 
 Much of the heavy lifting in the original implementation and documentation, as
