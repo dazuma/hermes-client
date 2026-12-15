@@ -4,14 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-This gem is under active development. The client is built out resource by
-resource: the `health`, `capabilities`, `models`, `chat` (incl. streaming),
-`responses` (incl. streaming), `runs`, and `jobs` resources are **all now
-implemented** — the full planned resource surface is in place (verified against
-the live `hermes-test` gateway, including jobs CRUD/pause/resume/trigger). The
-tooling, packaging, and CI are fully set up. Remaining work is refinement
-(see the "Known limitations & deferred work" section of `docs/dev/DESIGN.md`),
-not new resources.
+This gem is under active development. All planned resources (`health`,
+`capabilities`, `models`, `chat`, `responses`, `runs`, `jobs`, with streaming
+where the server offers it) are implemented, and tooling, packaging, and CI are
+set up.
+
+The client is **being updated for Hermes v0.23** (the minimum supported server;
+verified against v0.23.6). Until that update finishes, **`docs/dev/DESIGN.md`
+is stale in places**: where it disagrees with the wire reference
+(`docs/dev/hermes-api-server.md`, already current for v0.23), the wire
+reference wins on server behavior.
 
 **Read [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) first.** It specifies the
 conventions, namespacing, resource API, return-value/streaming/error models,
