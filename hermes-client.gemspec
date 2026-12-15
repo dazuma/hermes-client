@@ -18,7 +18,7 @@ require "hermes_agent/client/version"
   spec.homepage = "https://github.com/dazuma/hermes-client"
 
   spec.files = ::Dir.glob("lib/**/*.rb") +
-               (::Dir.glob("*.md") - ["CLAUDE.md", "AGENTS.md"]) +
+               (::Dir.glob("*.md") - ["CLAUDE.md", "AGENTS.md", "GLOSSARY.md"]) +
                [".yardopts"]
   spec.require_paths = ["lib"]
 
