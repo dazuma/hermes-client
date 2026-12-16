@@ -76,6 +76,7 @@ describe ::HermesAgent::Client::APIError do
 
     it "tolerates a structured error body with no param key" do
       error = api_error.from_response(status: 401, body: auth_error_body)
+      refute(error.error.key?("param"))
       assert_nil(error.error["param"])
     end
 
@@ -125,6 +126,13 @@ describe ::HermesAgent::Client::APIError do
              '"code":"stale_generation"}}'
       error = api_error.from_response(status: 409, body: body)
       assert_equal("stale_generation", error.code)
+    end
+
+    it "returns nil for a nested envelope with a null code" do
+      body = '{"error":{"message":"Response not found: resp_x","type":"invalid_request_error",' \
+             '"param":null,"code":null}}'
+      error = api_error.from_response(status: 404, body: body)
+      assert_nil(error.code)
     end
 
     it "returns nil for a nested envelope without a code" do
