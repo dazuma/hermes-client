@@ -44,6 +44,7 @@ describe ::HermesAgent::Client::APIError do
     it "maps status codes to the matching subclass" do
       mapping = {
         400 => errors::BadRequestError,
+        413 => errors::BadRequestError,
         422 => errors::BadRequestError,
         401 => errors::AuthenticationError,
         403 => errors::PermissionError,

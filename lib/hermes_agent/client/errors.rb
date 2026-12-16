@@ -105,7 +105,7 @@ module HermesAgent
       # Pick the {APIError} subclass that represents an HTTP status code.
       def self.class_for_status(status)
         case status
-        when 400, 422 then BadRequestError
+        when 400, 413, 422 then BadRequestError
         when 401 then AuthenticationError
         when 403 then PermissionError
         when 404 then NotFoundError
@@ -192,8 +192,9 @@ module HermesAgent
     end
 
     ##
-    # Raised on a `400` or `422` response: the request was malformed or failed
-    # server-side validation.
+    # Raised on a `400`, `413`, or `422` response: the request was malformed,
+    # too large (`413`, code `body_too_large`), or failed server-side
+    # validation.
     #
     class BadRequestError < APIError
     end
