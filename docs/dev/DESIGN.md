@@ -110,17 +110,21 @@ HermesAgent::Client::Error                 (base; rescue this to catch all)
   ConnectionError                          (socket/DNS/TLS failure, no response)
   TimeoutError                             (open/read timeout)
   APIError                                 (received an HTTP error response)
-    BadRequestError        (400, 422)
+    BadRequestError        (400, 413, 422)
     AuthenticationError    (401)           (missing/invalid bearer token)
     PermissionError        (403)
     NotFoundError          (404)
+    ConflictError          (409)           (run-control refusal / idempotency conflict)
     RateLimitError         (429)
     ServerError            (>= 500)
 ```
 
 `APIError` carries `#status`, `#headers` (downcased-key normalized, same as the
-success path), `#body` (raw) and a parsed
-`#error` hash when the server returns a structured error.
+success path), `#body` (raw), a parsed `#error` hash when the server returns a
+structured error, and `#code` — the inner `error.code` string (`nil` when the
+nested envelope has no `code`, and for the flat jobs envelope and bare-text
+bodies). `#code` names the specific reason within a class, so callers can write
+`rescue ConflictError => e; e.code == "stale_generation"`.
 
 The server emits **three** error-envelope shapes (nested OpenAI-style JSON; a
 flat `{error: "<string>"}` for jobs business errors; bare text for router-level
@@ -129,8 +133,11 @@ flat `{error: "<string>"}` for jobs business errors; bare text for router-level
 means for the client:
 
 - **Map HTTP status to the subclass**, never `type`/`code`. `type` is
-  `invalid_request_error` for nearly everything (including `401`), so it is not a
-  discriminator; the hierarchy above keys off status alone.
+  `invalid_request_error` for most statuses but `gateway_auth_error` for a `401`
+  (code `gateway_auth_failed`), so it is not a reliable discriminator; the
+  hierarchy above keys off status alone. `409` (`ConflictError`) covers both
+  run-control refusals and idempotency conflicts; `413` (`body_too_large`) is a
+  `BadRequestError`. `#code` is the finer-grained reason *within* a class.
 - **`APIError#error` parsing must not assume JSON.** Parse defensively and fall
   back to `#body` for the bare-text router errors, and accept **either** a nested
   `error.message` **or** a flat string `error` (jobs). This lives in
@@ -192,8 +199,9 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     `chat.completion.chunk` frames) to **`ChatCompletionChunk`**. Both are still
     yielded to the caller's block, so tool activity is visible but kept out of the
     text aggregation.
-  - **Responses** passes a **single class** (`ResponseStreamEvent`) since its event
-    identity is carried in-payload as `type`, not on an SSE `event:` line.
+  - **Responses** passes a **single class** (`ResponseStreamEvent`): its frames
+    carry an SSE `event:` line, but the same name is also in-payload as `type`,
+    so no routing by event name is needed.
     `ResponseStreamEvent#item` wraps the per-item `item` key as a
     `ResponseOutputItem`; `#response` wraps the `response` key present only on
     `response.created`/`response.completed`.
@@ -560,7 +568,7 @@ values are **`PlatformStatus`** sub-entities (`state`, `error_code`,
   lets one stream surface heterogeneous events (chat uses it to route
   `hermes.tool.progress` frames to `ChatToolProgress` and everything else to
   `ChatCompletionChunk`; Responses passes a single class since its event
-  identity is carried in-payload as `type`). It is single-pass and
+  identity is also carried in-payload as `type`). It is single-pass and
   HTTP-agnostic (it consumes anything yielding String chunks via `#each`), and
   builds the final aggregated object via an injected aggregator — for chat,
   `ChatCompletion.from_chunks`, which ignores non-chunk events (the chat stream
