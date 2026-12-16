@@ -109,6 +109,7 @@ module HermesAgent
         when 401 then AuthenticationError
         when 403 then PermissionError
         when 404 then NotFoundError
+        when 409 then ConflictError
         when 429 then RateLimitError
         when 500..599 then ServerError
         else APIError
@@ -176,6 +177,18 @@ module HermesAgent
       # @return [Hash, nil]
       #
       attr_reader :error
+
+      ##
+      # The machine-readable error code from the structured payload (the
+      # inner `error` object's `code`), e.g. `"stale_generation"` on a
+      # {ConflictError}. `nil` when the payload carries no code, and for the
+      # flat jobs envelope and non-JSON bodies, which have no structured
+      # payload.
+      # @return [String, nil]
+      #
+      def code
+        error&.[]("code")
+      end
     end
 
     ##
@@ -202,6 +215,17 @@ module HermesAgent
     # Raised on a `404` response: the requested resource does not exist.
     #
     class NotFoundError < APIError
+    end
+
+    ##
+    # Raised on a `409` response: the request conflicts with the server's
+    # current state. The server sends this for run-control refusals
+    # (`stale_generation`, `approval_not_pending`, `unknown_execution`, …) and
+    # for idempotency conflicts (`admission_conflict`,
+    # `idempotency_key_conflict`). Read {APIError#code} for the specific
+    # reason; on run-control refusals the message equals the code.
+    #
+    class ConflictError < APIError
     end
 
     ##

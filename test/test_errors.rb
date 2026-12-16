@@ -20,7 +20,8 @@ describe ::HermesAgent::Client::APIError do
 
     it "places status-specific errors under APIError" do
       [errors::BadRequestError, errors::AuthenticationError, errors::PermissionError,
-       errors::NotFoundError, errors::RateLimitError, errors::ServerError].each do |klass|
+       errors::NotFoundError, errors::ConflictError, errors::RateLimitError,
+       errors::ServerError].each do |klass|
         assert_operator(klass, :<, api_error)
       end
     end
@@ -47,6 +48,7 @@ describe ::HermesAgent::Client::APIError do
         401 => errors::AuthenticationError,
         403 => errors::PermissionError,
         404 => errors::NotFoundError,
+        409 => errors::ConflictError,
         429 => errors::RateLimitError,
         500 => errors::ServerError,
         503 => errors::ServerError,
@@ -105,6 +107,31 @@ describe ::HermesAgent::Client::APIError do
       assert_equal(429, error.status)
       assert_equal("slow down", error.body)
       assert_equal("5", error.headers["retry-after"])
+    end
+  end
+
+  describe "#code" do
+    it "returns the code from a nested envelope that carries one" do
+      body = '{"error":{"message":"stale_generation","type":"invalid_request_error",' \
+             '"code":"stale_generation"}}'
+      error = api_error.from_response(status: 409, body: body)
+      assert_equal("stale_generation", error.code)
+    end
+
+    it "returns nil for a nested envelope without a code" do
+      body = '{"error":{"message":"Response not found: resp_x","type":"invalid_request_error"}}'
+      error = api_error.from_response(status: 404, body: body)
+      assert_nil(error.code)
+    end
+
+    it "returns nil for a flat jobs envelope" do
+      error = api_error.from_response(status: 404, body: '{"error":"Job not found"}')
+      assert_nil(error.code)
+    end
+
+    it "returns nil for a non-JSON body" do
+      error = api_error.from_response(status: 404, body: "404: Not Found")
+      assert_nil(error.code)
     end
   end
 end
