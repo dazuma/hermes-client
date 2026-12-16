@@ -223,7 +223,10 @@ module HermesAgent
       #
       # The shape is **source-derived** (the server's cron execution store) and
       # was not observed live, so readers are especially best-effort; {#to_h}
-      # remains the source of truth.
+      # remains the source of truth. The row may also carry columns added by
+      # later server migrations (e.g. `delivery_outcome`, `scheduled_instant`,
+      # `progress_at`), which have no readers; reach them through {#to_h} /
+      # {#[]}.
       #
       class JobExecution < Entity
         ##
@@ -243,7 +246,8 @@ module HermesAgent
         end
 
         ##
-        # What started the execution (e.g. the scheduler or a manual trigger).
+        # The dispatch backend that ran the execution, e.g. `"direct"`,
+        # `"builtin"`, or the name of a scheduler provider.
         # @return [String, nil]
         #
         def source
@@ -685,8 +689,9 @@ module HermesAgent
 
         ##
         # The job's most recent execution row, wrapped in a {JobExecution}.
-        # Present only on entries returned by the jobs list; `nil` when idle or
-        # on any other call.
+        # It may be finished (completed, failed, …). Present only on entries
+        # returned by the jobs list; `nil` if the job has never run, or on any
+        # other call.
         # @return [JobExecution, nil]
         #
         def latest_execution

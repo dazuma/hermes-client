@@ -87,15 +87,16 @@ module HermesAgent
         #     `"America/New_York"`) in which cron schedules compute the next run.
         #     Omitted when `nil`.
         # @param paused [Boolean, nil] Whether to create the job already paused.
-        #     Omitted when `nil` (so `false` is sent).
+        #     Omitted only when `nil`, so an explicit `false` is sent.
         # @param paused_reason [String, nil] The reason recorded for a job
-        #     created paused. Omitted when `nil`.
+        #     created paused. Requires `paused: true` (otherwise a `400`); when
+        #     omitted, the server records a default reason. Omitted when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Job] The created job.
         # @raise [BadRequestError] On invalid input (`400`): a missing `name` or
-        #     `schedule`, nothing to run (no `prompt` or skills), or an
-        #     **unparseable `schedule`**, whose message lists the accepted
-        #     syntaxes.
+        #     `schedule`, nothing to run (no `prompt` or skills), a
+        #     `paused_reason` without `paused: true`, or an **unparseable
+        #     `schedule`** (whose message usually lists the accepted syntaxes).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(name:, schedule:, prompt: nil, repeat: nil, deliver: nil,
@@ -212,16 +213,17 @@ module HermesAgent
         # `last_run_at` / `last_status` are not yet updated when it returns.
         # The fire is an **extra** run: it does not count toward
         # `repeat.completed`, and the job's regular `next_run_at` is restored
-        # afterward. Poll {#get} for the outcome.
+        # afterward. Poll {#get} for the outcome. Triggering a paused job also
+        # resumes it (the server re-enables it and clears the pause fields).
         #
         # @param job_id [String] The job id (12 hex characters).
         # @param prompt [String, nil] One-off extra context for this fire only
-        #     (source-derived). Omitted when `nil`, leaving the request
-        #     body-less.
+        #     (source-derived). Omitted when `nil`, in which case an empty JSON
+        #     object is sent.
         # @return [Entities::Job] The job, with `next_run_at` advanced.
         # @raise [NotFoundError] If no such job exists.
-        # @raise [ServerError] If the job is completed (exhausted): the server
-        #     answers a `500` (source-derived).
+        # @raise [ServerError] If the job is in a terminal state (`"completed"`
+        #     or `"error"`): the server answers a `500` (source-derived).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def trigger(job_id, prompt: nil)
