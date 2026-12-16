@@ -384,9 +384,15 @@ describe "health" do
       ::HermesAgent::Client.new(base_url: "http://localhost:#{integration_port}")
     end
 
-    it "reports an ok status from the live gateway" do
+    let(:authenticated_client) do
+      ::HermesAgent::Client.new(base_url: "http://localhost:#{integration_port}",
+                                api_key: ::HermesAgent::Tests.integration_api_key)
+    end
+
+    it "reports an ok status from the live gateway without an API key" do
       health = client.health.check
       assert_equal("ok", health.status)
+      refute_nil(health.version)
     end
 
     it "exposes the raw payload via to_h" do
@@ -395,12 +401,23 @@ describe "health" do
     end
 
     it "reports detailed status from the live gateway" do
-      health = client.health.detailed
+      health = authenticated_client.health.detailed
       assert_equal("ok", health.status)
+      refute_nil(health.version)
       refute_nil(health.gateway_state)
       assert_kind_of(::Integer, health.active_agents)
+      readiness = health.readiness
+      assert_instance_of(::HermesAgent::Client::Entities::HealthReadiness, readiness)
+      refute_nil(readiness.status)
+      assert_instance_of(::HermesAgent::Client::Entities::HealthCheck, readiness.checks["disk"])
       api_server = health.platforms["api_server"]
       assert_instance_of(::HermesAgent::Client::Entities::PlatformStatus, api_server)
+    end
+
+    it "rejects a detailed health check without an API key" do
+      assert_raises(::HermesAgent::Client::AuthenticationError) do
+        client.health.detailed
+      end
     end
   end
 end

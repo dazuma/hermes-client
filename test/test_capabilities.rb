@@ -332,5 +332,13 @@ describe "capabilities" do
       assert_instance_of(::HermesAgent::Client::Entities::Endpoint, models)
       assert_equal("/v1/models", models.path)
     end
+
+    it "advertises the v0.23 run features from the live gateway" do
+      caps = client.capabilities.get
+      assert_equal(true, caps.features.run_steer?)
+      assert_instance_of(::HermesAgent::Client::Entities::RunsIdempotency, caps.features.runs_idempotency)
+      assert_equal(true, caps.features.runs_idempotency.supported?)
+      assert_equal("/v1/runs/{run_id}/steer", caps.endpoints["run_steer"].path)
+    end
   end
 end
