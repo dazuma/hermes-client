@@ -6,6 +6,11 @@ describe ::HermesAgent::Client::APIError do
   api_error = ::HermesAgent::Client::APIError
   errors = ::HermesAgent::Client
 
+  let(:auth_error_body) do
+    '{"error":{"message":"Invalid gateway API key (API_SERVER_KEY)",' \
+      '"type":"gateway_auth_error","code":"gateway_auth_failed"}}'
+  end
+
   describe "hierarchy" do
     it "roots every error at Error < StandardError" do
       assert_operator(errors::Error, :<, ::StandardError)
@@ -20,7 +25,8 @@ describe ::HermesAgent::Client::APIError do
 
     it "places status-specific errors under APIError" do
       [errors::BadRequestError, errors::AuthenticationError, errors::PermissionError,
-       errors::NotFoundError, errors::RateLimitError, errors::ServerError].each do |klass|
+       errors::NotFoundError, errors::ConflictError, errors::RateLimitError,
+       errors::ServerError].each do |klass|
         assert_operator(klass, :<, api_error)
       end
     end
@@ -43,10 +49,12 @@ describe ::HermesAgent::Client::APIError do
     it "maps status codes to the matching subclass" do
       mapping = {
         400 => errors::BadRequestError,
+        413 => errors::BadRequestError,
         422 => errors::BadRequestError,
         401 => errors::AuthenticationError,
         403 => errors::PermissionError,
         404 => errors::NotFoundError,
+        409 => errors::ConflictError,
         429 => errors::RateLimitError,
         500 => errors::ServerError,
         503 => errors::ServerError,
@@ -58,14 +66,18 @@ describe ::HermesAgent::Client::APIError do
       end
     end
 
-    it "parses an OpenAI-style structured error body" do
-      body = '{"error":{"message":"Invalid API key","type":"invalid_request_error",' \
-             '"code":"invalid_api_key"}}'
-      error = api_error.from_response(status: 401, body: body)
+    it "parses an OpenAI-style structured error body (the v0.23 401 envelope)" do
+      error = api_error.from_response(status: 401, body: auth_error_body)
       assert_instance_of(errors::AuthenticationError, error)
-      assert_equal("Invalid API key", error.message)
-      assert_equal("invalid_api_key", error.error["code"])
-      assert_equal("invalid_request_error", error.error["type"])
+      assert_equal("Invalid gateway API key (API_SERVER_KEY)", error.message)
+      assert_equal("gateway_auth_failed", error.error["code"])
+      assert_equal("gateway_auth_error", error.error["type"])
+    end
+
+    it "tolerates a structured error body with no param key" do
+      error = api_error.from_response(status: 401, body: auth_error_body)
+      refute(error.error.key?("param"))
+      assert_nil(error.error["param"])
     end
 
     it "extracts the message from a flat string error body (jobs business errors)" do
@@ -105,6 +117,38 @@ describe ::HermesAgent::Client::APIError do
       assert_equal(429, error.status)
       assert_equal("slow down", error.body)
       assert_equal("5", error.headers["retry-after"])
+    end
+  end
+
+  describe "#code" do
+    it "returns the code from a nested envelope that carries one" do
+      body = '{"error":{"message":"stale_generation","type":"invalid_request_error",' \
+             '"code":"stale_generation"}}'
+      error = api_error.from_response(status: 409, body: body)
+      assert_equal("stale_generation", error.code)
+    end
+
+    it "returns nil for a nested envelope with a null code" do
+      body = '{"error":{"message":"Response not found: resp_x","type":"invalid_request_error",' \
+             '"param":null,"code":null}}'
+      error = api_error.from_response(status: 404, body: body)
+      assert_nil(error.code)
+    end
+
+    it "returns nil for a nested envelope without a code" do
+      body = '{"error":{"message":"Response not found: resp_x","type":"invalid_request_error"}}'
+      error = api_error.from_response(status: 404, body: body)
+      assert_nil(error.code)
+    end
+
+    it "returns nil for a flat jobs envelope" do
+      error = api_error.from_response(status: 404, body: '{"error":"Job not found"}')
+      assert_nil(error.code)
+    end
+
+    it "returns nil for a non-JSON body" do
+      error = api_error.from_response(status: 404, body: "404: Not Found")
+      assert_nil(error.code)
     end
   end
 end

@@ -57,8 +57,8 @@ module HermesAgent
     #
     # The concrete class reflects the HTTP status: {BadRequestError},
     # {AuthenticationError}, {PermissionError}, {NotFoundError},
-    # {RateLimitError}, or {ServerError}. A bare {APIError} is raised for any
-    # status that maps to none of those.
+    # {ConflictError}, {RateLimitError}, or {ServerError}. A bare {APIError} is
+    # raised for any status that maps to none of those.
     #
     # ## Error payloads
     #
@@ -77,9 +77,12 @@ module HermesAgent
     #
     # Even within the JSON family the field set is inconsistent — `message` and
     # `type` are always present, but `param` and `code` may be null or absent —
-    # so treat {#error} entries as best-effort. Do not switch on `type`/`code`
-    # to classify a failure (the server returns `type: "invalid_request_error"`
-    # even for `401`s); branch on the HTTP {#status} or the error subclass.
+    # so treat {#error} entries as best-effort. Do not switch on `type` to
+    # classify a failure: `type` is `invalid_request_error` for most statuses
+    # but `gateway_auth_error` for a `401`, and is not a reliable category.
+    # Branch on the HTTP {#status} or the error subclass. Within a class, {#code}
+    # (when present) names the specific reason, e.g. `stale_generation` on a
+    # {ConflictError}.
     #
     class APIError < Error
       ##
@@ -105,10 +108,11 @@ module HermesAgent
       # Pick the {APIError} subclass that represents an HTTP status code.
       def self.class_for_status(status)
         case status
-        when 400, 422 then BadRequestError
+        when 400, 413, 422 then BadRequestError
         when 401 then AuthenticationError
         when 403 then PermissionError
         when 404 then NotFoundError
+        when 409 then ConflictError
         when 429 then RateLimitError
         when 500..599 then ServerError
         else APIError
@@ -171,16 +175,30 @@ module HermesAgent
 
       ##
       # The structured error payload (the inner `error` object), or `nil` when
-      # the server returned a non-JSON body. Field set is best-effort: expect
+      # the server returned a non-JSON body or the flat jobs envelope
+      # (`{"error": "<message>"}`). Field set is best-effort: expect
       # `message` and `type`, but `param` and `code` may be missing.
       # @return [Hash, nil]
       #
       attr_reader :error
+
+      ##
+      # The machine-readable error code from the structured payload (the
+      # inner `error` object's `code`), e.g. `"stale_generation"` on a
+      # {ConflictError}. `nil` when the payload carries no code, and for the
+      # flat jobs envelope and non-JSON bodies, which have no structured
+      # payload.
+      # @return [String, nil]
+      #
+      def code
+        error&.[]("code")
+      end
     end
 
     ##
-    # Raised on a `400` or `422` response: the request was malformed or failed
-    # server-side validation.
+    # Raised on a `400`, `413`, or `422` response: the request was malformed,
+    # too large (`413`, code `body_too_large`), or failed server-side
+    # validation.
     #
     class BadRequestError < APIError
     end
@@ -202,6 +220,21 @@ module HermesAgent
     # Raised on a `404` response: the requested resource does not exist.
     #
     class NotFoundError < APIError
+    end
+
+    ##
+    # Raised on a `409` response: the request conflicts with the server's
+    # current state. The server sends this for run-control refusals
+    # (`stale_generation`, `approval_not_pending`, `unknown_execution`, …) and
+    # for idempotency conflicts (`admission_conflict`,
+    # `idempotency_key_conflict`). Read {APIError#code} for the specific
+    # reason; on run-control refusals the message equals the code.
+    #
+    # Because the class follows the HTTP status, a `409` whose code is
+    # `not_found` (a run-control identifier mismatch) is a {ConflictError},
+    # not a {NotFoundError}.
+    #
+    class ConflictError < APIError
     end
 
     ##

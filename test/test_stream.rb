@@ -110,4 +110,35 @@ describe ::HermesAgent::Client::Stream do
     stream = build(["data: {\"n\":5}\n\n"]) { |events| events.sum { |e| e["n"] } }
     assert_equal(5, stream.result)
   end
+
+  describe "v0.23 framing" do
+    it "ignores a runs-style id: line, keeping it out of the payload and the next frame" do
+      chunks = ["id: 3\ndata: {\"n\":1}\n\n", "data: {\"n\":2}\n\n"]
+      seen = build(chunks).map(&:to_h)
+      assert_equal([{"n" => 1}, {"n" => 2}], seen)
+    end
+
+    it "yields only data frames between the open and stream-closed comments, and still aggregates" do
+      chunks = [": open\n\n", "data: {\"n\":1}\n\n", "data: {\"n\":2}\n\n", ": stream closed\n\n"]
+      stream = build(chunks) { |events| events.sum { |e| e["n"] } }
+      assert_equal([1, 2], stream.map { |event| event["n"] })
+      assert_equal(3, stream.result)
+    end
+
+    it "wraps a Responses-style named frame in a plain-Class event_class with its type intact" do
+      chunks = ["event: response.output_text.delta\n" \
+                "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n\n"]
+      seen = ::HermesAgent::Client::Stream.new(chunks, event_class: NamedStreamEvent).to_a
+      assert_equal(1, seen.size)
+      assert_instance_of(NamedStreamEvent, seen[0])
+      assert_equal("response.output_text.delta", seen[0]["type"])
+      assert_equal("Hi", seen[0]["delta"])
+    end
+
+    it "reassembles a chunk-split frame across an interleaved keepalive comment" do
+      chunks = ["data: {\"n\":", "1}\n", ": keepalive\n", "\n", "data: {\"n\":2}\n\n"]
+      seen = build(chunks).map { |event| event["n"] }
+      assert_equal([1, 2], seen)
+    end
+  end
 end
