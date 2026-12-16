@@ -39,23 +39,60 @@ describe ::HermesAgent::Client::Entities::Runtime do
   end
 end
 
+describe ::HermesAgent::Client::Entities::RunsIdempotency do
+  it "reads the runs idempotency fields" do
+    idempotency = ::HermesAgent::Client::Entities::RunsIdempotency.new(
+      "supported" => true, "durable" => true, "retention_seconds" => 86_400
+    )
+    assert_equal(true, idempotency.supported?)
+    assert_equal(true, idempotency.durable?)
+    assert_equal(86_400, idempotency.retention_seconds)
+  end
+
+  it "defaults absent flags to false and the retention to nil" do
+    idempotency = ::HermesAgent::Client::Entities::RunsIdempotency.new({})
+    assert_equal(false, idempotency.supported?)
+    assert_equal(false, idempotency.durable?)
+    assert_nil(idempotency.retention_seconds)
+  end
+end
+
 describe ::HermesAgent::Client::Entities::Features do
-  features_hash = {
-    "chat_completions" => true,
-    "chat_completions_streaming" => true,
-    "responses_api" => true,
-    "responses_streaming" => true,
-    "run_submission" => true,
-    "run_status" => true,
-    "run_events_sse" => true,
-    "run_stop" => true,
-    "run_approval_response" => true,
-    "tool_progress_events" => true,
-    "approval_events" => true,
-    "cors" => false,
-    "session_continuity_header" => "X-Hermes-Session-Id",
-    "session_key_header" => "X-Hermes-Session-Key",
-  }
+  # The v0.23.6 `features` body from the wire reference.
+  let(:features_hash) do
+    {
+      "chat_completions" => true,
+      "chat_completions_streaming" => true,
+      "responses_api" => true,
+      "responses_streaming" => true,
+      "run_submission" => true,
+      "runs_idempotency" => {"supported" => true, "durable" => true, "retention_seconds" => 86_400},
+      "run_status" => true,
+      "run_events_sse" => true,
+      "run_stop" => true,
+      "run_steer" => true,
+      "run_approval_response" => true,
+      "tool_progress_events" => true,
+      "approval_events" => true,
+      "session_resources" => true,
+      "model_options" => true,
+      "session_chat" => true,
+      "session_chat_streaming" => true,
+      "session_fork" => true,
+      "session_model_lock" => true,
+      "reasoning_streaming" => true,
+      "admin_config_rw" => false,
+      "jobs_admin" => false,
+      "memory_write_api" => false,
+      "skills_api" => true,
+      "audio_api" => false,
+      "realtime_voice" => false,
+      "session_continuity_header" => "X-Hermes-Session-Id",
+      "session_key_header" => "X-Hermes-Session-Key",
+      "run_unknown_resolution" => true,
+      "cors" => false,
+    }
+  end
 
   it "reads each boolean feature flag" do
     features = ::HermesAgent::Client::Entities::Features.new(features_hash)
@@ -73,16 +110,59 @@ describe ::HermesAgent::Client::Entities::Features do
     assert_equal(false, features.cors?)
   end
 
+  it "reads each boolean feature flag added in v0.23" do
+    features = ::HermesAgent::Client::Entities::Features.new(features_hash)
+    assert_equal(true, features.run_steer?)
+    assert_equal(true, features.run_unknown_resolution?)
+    assert_equal(true, features.session_resources?)
+    assert_equal(true, features.model_options?)
+    assert_equal(true, features.session_chat?)
+    assert_equal(true, features.session_chat_streaming?)
+    assert_equal(true, features.session_fork?)
+    assert_equal(true, features.session_model_lock?)
+    assert_equal(true, features.reasoning_streaming?)
+    assert_equal(false, features.admin_config_rw?)
+    assert_equal(false, features.jobs_admin?)
+    assert_equal(false, features.memory_write_api?)
+    assert_equal(true, features.skills_api?)
+    assert_equal(false, features.audio_api?)
+    assert_equal(false, features.realtime_voice?)
+  end
+
+  it "wraps runs_idempotency in a RunsIdempotency entity" do
+    features = ::HermesAgent::Client::Entities::Features.new(features_hash)
+    idempotency = features.runs_idempotency
+    assert_instance_of(::HermesAgent::Client::Entities::RunsIdempotency, idempotency)
+    assert_equal(true, idempotency.durable?)
+    assert_equal(86_400, idempotency.retention_seconds)
+  end
+
   it "reads the session header names" do
     features = ::HermesAgent::Client::Entities::Features.new(features_hash)
     assert_equal("X-Hermes-Session-Id", features.session_continuity_header)
     assert_equal("X-Hermes-Session-Key", features.session_key_header)
   end
 
-  it "defaults absent boolean features to false and absent string fields to nil" do
+  it "defaults absent boolean features to false and absent other fields to nil" do
     features = ::HermesAgent::Client::Entities::Features.new({})
     assert_equal(false, features.chat_completions?)
     assert_equal(false, features.cors?)
+    assert_equal(false, features.run_steer?)
+    assert_equal(false, features.run_unknown_resolution?)
+    assert_equal(false, features.session_resources?)
+    assert_equal(false, features.model_options?)
+    assert_equal(false, features.session_chat?)
+    assert_equal(false, features.session_chat_streaming?)
+    assert_equal(false, features.session_fork?)
+    assert_equal(false, features.session_model_lock?)
+    assert_equal(false, features.reasoning_streaming?)
+    assert_equal(false, features.admin_config_rw?)
+    assert_equal(false, features.jobs_admin?)
+    assert_equal(false, features.memory_write_api?)
+    assert_equal(false, features.skills_api?)
+    assert_equal(false, features.audio_api?)
+    assert_equal(false, features.realtime_voice?)
+    assert_nil(features.runs_idempotency)
     assert_nil(features.session_continuity_header)
     assert_nil(features.session_key_header)
   end
@@ -108,18 +188,50 @@ describe ::HermesAgent::Client::Entities::Endpoint do
 end
 
 describe ::HermesAgent::Client::Entities::Capabilities do
-  payload = {
-    "object" => "hermes.api_server.capabilities",
-    "platform" => "hermes-agent",
-    "model" => "hermes-test",
-    "auth" => {"type" => "bearer", "required" => true},
-    "runtime" => {"mode" => "server_agent", "tool_execution" => "server", "split_runtime" => false},
-    "features" => {"chat_completions" => true, "cors" => false},
-    "endpoints" => {
-      "models" => {"method" => "GET", "path" => "/v1/models"},
-      "runs" => {"method" => "POST", "path" => "/v1/runs"},
-    },
-  }
+  # Abridged from the wire reference's v0.23.6 `/v1/capabilities` body; the
+  # endpoints map is complete.
+  let(:payload) do
+    {
+      "object" => "hermes.api_server.capabilities",
+      "platform" => "hermes-agent",
+      "model" => "hermes-test",
+      "auth" => {"type" => "bearer", "required" => true},
+      "runtime" => {"mode" => "server_agent", "tool_execution" => "server", "split_runtime" => false},
+      "features" => {
+        "chat_completions" => true,
+        "runs_idempotency" => {"supported" => true, "durable" => true, "retention_seconds" => 86_400},
+        "run_steer" => true,
+        "cors" => false,
+      },
+      "endpoints" => {
+        "health" => {"method" => "GET", "path" => "/health"},
+        "health_detailed" => {"method" => "GET", "path" => "/health/detailed"},
+        "models" => {"method" => "GET", "path" => "/v1/models"},
+        "model_options" => {"method" => "GET", "path" => "/api/model/options"},
+        "chat_completions" => {"method" => "POST", "path" => "/v1/chat/completions"},
+        "responses" => {"method" => "POST", "path" => "/v1/responses"},
+        "runs" => {"method" => "POST", "path" => "/v1/runs"},
+        "run_status" => {"method" => "GET", "path" => "/v1/runs/{run_id}"},
+        "run_events" => {"method" => "GET", "path" => "/v1/runs/{run_id}/events"},
+        "run_approval" => {"method" => "POST", "path" => "/v1/runs/{run_id}/approval"},
+        "run_steer" => {"method" => "POST", "path" => "/v1/runs/{run_id}/steer"},
+        "run_unknown_resolution" => {"method" => "POST", "path" => "/v1/runs/{run_id}/resolve-unknown"},
+        "run_stop" => {"method" => "POST", "path" => "/v1/runs/{run_id}/stop"},
+        "skills" => {"method" => "GET", "path" => "/v1/skills"},
+        "toolsets" => {"method" => "GET", "path" => "/v1/toolsets"},
+        "sessions" => {"method" => "GET", "path" => "/api/sessions"},
+        "session_create" => {"method" => "POST", "path" => "/api/sessions"},
+        "session" => {"method" => "GET", "path" => "/api/sessions/{session_id}"},
+        "session_update" => {"method" => "PATCH", "path" => "/api/sessions/{session_id}"},
+        "session_delete" => {"method" => "DELETE", "path" => "/api/sessions/{session_id}"},
+        "session_messages" => {"method" => "GET", "path" => "/api/sessions/{session_id}/messages"},
+        "session_fork" => {"method" => "POST", "path" => "/api/sessions/{session_id}/fork"},
+        "session_chat" => {"method" => "POST", "path" => "/api/sessions/{session_id}/chat"},
+        "session_chat_stream" => {"method" => "POST", "path" => "/api/sessions/{session_id}/chat/stream"},
+        "session_model_lock" => {"method" => "POST", "path" => "/api/sessions/{session_id}/model"},
+      },
+    }
+  end
 
   it "reads the scalar fields" do
     caps = ::HermesAgent::Client::Entities::Capabilities.new(payload)
@@ -144,16 +256,27 @@ describe ::HermesAgent::Client::Entities::Capabilities do
     caps = ::HermesAgent::Client::Entities::Capabilities.new(payload)
     assert_instance_of(::HermesAgent::Client::Entities::Features, caps.features)
     assert_equal(true, caps.features.chat_completions?)
+    assert_equal(true, caps.features.run_steer?)
+    assert_equal(true, caps.features.runs_idempotency.supported?)
   end
 
   it "wraps each endpoint value in an Endpoint entity, keyed by name" do
     caps = ::HermesAgent::Client::Entities::Capabilities.new(payload)
     endpoints = caps.endpoints
     assert_kind_of(::Hash, endpoints)
-    assert_equal(["models", "runs"], endpoints.keys)
-    assert_instance_of(::HermesAgent::Client::Entities::Endpoint, endpoints["runs"])
+    assert_equal(payload["endpoints"].keys, endpoints.keys)
+    assert(endpoints.values.all?(::HermesAgent::Client::Entities::Endpoint))
     assert_equal("/v1/runs", endpoints["runs"].path)
     assert_equal("POST", endpoints["runs"].http_method)
+  end
+
+  it "wraps the v0.23 run-control and session routes" do
+    caps = ::HermesAgent::Client::Entities::Capabilities.new(payload)
+    endpoints = caps.endpoints
+    assert_equal("/v1/runs/{run_id}/steer", endpoints["run_steer"].path)
+    assert_equal("/v1/runs/{run_id}/resolve-unknown", endpoints["run_unknown_resolution"].path)
+    assert_equal("PATCH", endpoints["session_update"].http_method)
+    assert_equal("/api/sessions/{session_id}/chat/stream", endpoints["session_chat_stream"].path)
   end
 
   it "exposes the raw payload via to_h" do
@@ -208,6 +331,14 @@ describe "capabilities" do
       models = caps.endpoints["models"]
       assert_instance_of(::HermesAgent::Client::Entities::Endpoint, models)
       assert_equal("/v1/models", models.path)
+    end
+
+    it "advertises the v0.23 run features from the live gateway" do
+      caps = client.capabilities.get
+      assert_equal(true, caps.features.run_steer?)
+      assert_instance_of(::HermesAgent::Client::Entities::RunsIdempotency, caps.features.runs_idempotency)
+      assert_equal(true, caps.features.runs_idempotency.supported?)
+      assert_equal("/v1/runs/{run_id}/steer", caps.endpoints["run_steer"].path)
     end
   end
 end
