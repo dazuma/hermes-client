@@ -11,7 +11,8 @@ module HermesAgent
     module Resources
       ##
       # The health resource. Health endpoints live at the server root, not
-      # under the `/v1` prefix.
+      # under the `/v1` prefix. {#check} needs no API key; {#detailed} requires
+      # one.
       #
       class Health
         ##
