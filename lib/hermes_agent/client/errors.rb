@@ -57,8 +57,8 @@ module HermesAgent
     #
     # The concrete class reflects the HTTP status: {BadRequestError},
     # {AuthenticationError}, {PermissionError}, {NotFoundError},
-    # {RateLimitError}, or {ServerError}. A bare {APIError} is raised for any
-    # status that maps to none of those.
+    # {ConflictError}, {RateLimitError}, or {ServerError}. A bare {APIError} is
+    # raised for any status that maps to none of those.
     #
     # ## Error payloads
     #
@@ -77,9 +77,12 @@ module HermesAgent
     #
     # Even within the JSON family the field set is inconsistent — `message` and
     # `type` are always present, but `param` and `code` may be null or absent —
-    # so treat {#error} entries as best-effort. Do not switch on `type`/`code`
-    # to classify a failure (the server returns `type: "invalid_request_error"`
-    # even for `401`s); branch on the HTTP {#status} or the error subclass.
+    # so treat {#error} entries as best-effort. Do not switch on `type` to
+    # classify a failure: `type` is `invalid_request_error` for most statuses
+    # but `gateway_auth_error` for a `401`, and is not a reliable category.
+    # Branch on the HTTP {#status} or the error subclass. Within a class, {#code}
+    # (when present) names the specific reason, e.g. `stale_generation` on a
+    # {ConflictError}.
     #
     class APIError < Error
       ##
