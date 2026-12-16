@@ -18,6 +18,11 @@ describe ::HermesAgent::Client::Transport do
     ::WebMock.disable!
   end
 
+  let(:auth_error_body) do
+    '{"error":{"message":"Invalid gateway API key (API_SERVER_KEY)",' \
+      '"type":"gateway_auth_error","code":"gateway_auth_failed"}}'
+  end
+
   def transport(**)
     ::HermesAgent::Client::Transport.new(::HermesAgent::Client::Configuration.new(**))
   end
@@ -96,12 +101,11 @@ describe ::HermesAgent::Client::Transport do
   end
 
   it "maps a post error response to the status-mapped APIError" do
-    body = '{"error":{"message":"Invalid API key","type":"invalid_request_error","code":"invalid_api_key"}}'
-    stub_request(:post, "https://example.test/v1/chat/completions").to_return(status: 401, body: body)
+    stub_request(:post, "https://example.test/v1/chat/completions").to_return(status: 401, body: auth_error_body)
     error = assert_raises(::HermesAgent::Client::AuthenticationError) do
       transport(base_url: "https://example.test").post("/v1/chat/completions", {messages: []})
     end
-    assert_equal("Invalid API key", error.message)
+    assert_equal("Invalid gateway API key (API_SERVER_KEY)", error.message)
   end
 
   it "stream_post returns a Result whose body yields the response chunks" do
@@ -120,7 +124,7 @@ describe ::HermesAgent::Client::Transport do
 
   it "stream_post raises a status-mapped APIError before streaming on an error response" do
     stub_request(:post, "https://example.test/v1/chat/completions")
-      .to_return(status: 401, body: '{"error":{"message":"Invalid API key"}}')
+      .to_return(status: 401, body: auth_error_body)
     assert_raises(::HermesAgent::Client::AuthenticationError) do
       transport(base_url: "https://example.test").stream_post("/v1/chat/completions", {messages: []})
     end
@@ -169,12 +173,11 @@ describe ::HermesAgent::Client::Transport do
   end
 
   it "maps a patch error response to the status-mapped APIError" do
-    body = '{"error":{"message":"Invalid API key","type":"invalid_request_error"}}'
-    stub_request(:patch, "https://example.test/api/jobs/x").to_return(status: 401, body: body)
+    stub_request(:patch, "https://example.test/api/jobs/x").to_return(status: 401, body: auth_error_body)
     error = assert_raises(::HermesAgent::Client::AuthenticationError) do
       transport(base_url: "https://example.test").patch("/api/jobs/x", {name: "x"})
     end
-    assert_equal("Invalid API key", error.message)
+    assert_equal("Invalid gateway API key (API_SERVER_KEY)", error.message)
   end
 
   # Build a transport whose HTTP client returns a successful (200) response
@@ -239,14 +242,12 @@ describe ::HermesAgent::Client::Transport do
   end
 
   it "parses a structured error payload onto the raised error" do
-    body = '{"error":{"message":"Invalid API key","type":"invalid_request_error",' \
-           '"code":"invalid_api_key"}}'
-    stub_request(:get, "https://example.test/health").to_return(status: 401, body: body)
+    stub_request(:get, "https://example.test/health").to_return(status: 401, body: auth_error_body)
     error = assert_raises(::HermesAgent::Client::AuthenticationError) do
       transport(base_url: "https://example.test").get("/health")
     end
-    assert_equal("Invalid API key", error.message)
-    assert_equal("invalid_api_key", error.error["code"])
+    assert_equal("Invalid gateway API key (API_SERVER_KEY)", error.message)
+    assert_equal("gateway_auth_failed", error.error["code"])
   end
 
   it "normalizes error-response headers to downcased keys (matching the success path)" do

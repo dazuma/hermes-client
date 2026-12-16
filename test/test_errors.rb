@@ -6,6 +6,11 @@ describe ::HermesAgent::Client::APIError do
   api_error = ::HermesAgent::Client::APIError
   errors = ::HermesAgent::Client
 
+  let(:auth_error_body) do
+    '{"error":{"message":"Invalid gateway API key (API_SERVER_KEY)",' \
+      '"type":"gateway_auth_error","code":"gateway_auth_failed"}}'
+  end
+
   describe "hierarchy" do
     it "roots every error at Error < StandardError" do
       assert_operator(errors::Error, :<, ::StandardError)
@@ -61,14 +66,17 @@ describe ::HermesAgent::Client::APIError do
       end
     end
 
-    it "parses an OpenAI-style structured error body" do
-      body = '{"error":{"message":"Invalid API key","type":"invalid_request_error",' \
-             '"code":"invalid_api_key"}}'
-      error = api_error.from_response(status: 401, body: body)
+    it "parses an OpenAI-style structured error body (the v0.23 401 envelope)" do
+      error = api_error.from_response(status: 401, body: auth_error_body)
       assert_instance_of(errors::AuthenticationError, error)
-      assert_equal("Invalid API key", error.message)
-      assert_equal("invalid_api_key", error.error["code"])
-      assert_equal("invalid_request_error", error.error["type"])
+      assert_equal("Invalid gateway API key (API_SERVER_KEY)", error.message)
+      assert_equal("gateway_auth_failed", error.error["code"])
+      assert_equal("gateway_auth_error", error.error["type"])
+    end
+
+    it "tolerates a structured error body with no param key" do
+      error = api_error.from_response(status: 401, body: auth_error_body)
+      assert_nil(error.error["param"])
     end
 
     it "extracts the message from a flat string error body (jobs business errors)" do
