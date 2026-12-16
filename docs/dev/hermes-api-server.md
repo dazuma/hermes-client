@@ -162,6 +162,7 @@ a bare-string envelope — **no `type`/`code`/`param`**:
 | `404` | `"Job not found"` | well-formed but unknown id (GET / run / etc.). |
 | `400` | `"Name is required"` | create with no `name` (validated **first**). |
 | `400` | `"Schedule is required"` | create with `name` but no `schedule`. |
+| `400` | `"Cron job has nothing to run: the prompt is blank and no script or skill(s) are set. …"` | create (or an update that would empty the payload) with no `prompt` and no skills. A create needs a `prompt` or `skills` (observed 2026-12-16; source: `cron/jobs.py`). |
 | `400` | `"Invalid schedule '…'. Use:\n  - Interval: …"` | unparseable `schedule` on create **or PATCH**. Was `500` before v0.23. The message lists the accepted syntaxes. |
 | `400` | `"Name must be ≤ 200 characters"`, `"Prompt must be ≤ 5000 characters"`, `"Repeat must be a positive integer"`, `"No valid fields to update"`, `"<Field> must be a string"` | Further validation (source-derived). |
 | `500` | redacted exception text | e.g. `/run` on a completed job (source-derived). |
