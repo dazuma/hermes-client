@@ -50,12 +50,20 @@ module HermesAgent
         end
 
         ##
-        # Create a scheduled job. `name` and `schedule` are required.
+        # Create a scheduled job. `name` and `schedule` are required, and the job
+        # must have something to run: a `prompt` or at least one skill.
         #
         # `schedule` is a string parsed server-side into a `once` / `interval` /
-        # `cron` schedule: a bare duration (`"30m"`), an absolute timestamp
-        # (`"2027-02-03T14:00:00"`), an interval (`"every 30m"`), or a cron
-        # expression (`"0 9 * * *"`). The override slots (`model`, `provider`,
+        # `cron` schedule:
+        #
+        # - an interval (`"every 30m"`), or a bare duration (`"30m"`), which is
+        #   also a **recurring** interval;
+        # - a one-shot relative time (`"in 2h"`) or absolute timestamp
+        #   (`"2027-02-03T14:00:00"`), which runs once;
+        # - a cron expression (`"0 9 * * *"`) or a natural recurring form
+        #   (`"every monday 9am"`, `"weekdays at 9am"`).
+        #
+        # The override slots (`model`, `provider`,
         # `base_url`, `workdir`, `context_from`) and the script slots (`script`,
         # `no_agent`) are **not** writable via this API and so are not
         # parameters — they are silently ignored if sent. A caller who really
@@ -79,9 +87,10 @@ module HermesAgent
         #     created paused. Omitted when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Job] The created job.
-        # @raise [BadRequestError] On a missing `name`/`schedule` (`400`).
-        # @raise [ServerError] On an **unparseable `schedule`** — the server
-        #     returns `500`, not `400`, even though it is really invalid input.
+        # @raise [BadRequestError] On invalid input (`400`): a missing `name` or
+        #     `schedule`, nothing to run (no `prompt` or skills), or an
+        #     **unparseable `schedule`**, whose message lists the accepted
+        #     syntaxes.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(name:, schedule:, prompt: nil, repeat: nil, deliver: nil,
@@ -131,8 +140,8 @@ module HermesAgent
         #     (e.g. `enabled:` or `skill:`, which the server also accepts here).
         # @return [Entities::Job] The updated job.
         # @raise [NotFoundError] If no such job exists.
-        # @raise [ServerError] On an **unparseable `schedule`** (`500`, not
-        #     `400`; see {#create}).
+        # @raise [BadRequestError] On invalid input (`400`), such as an
+        #     **unparseable `schedule`** (see {#create}).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def update(job_id, name: nil, schedule: nil, prompt: nil, repeat: nil,

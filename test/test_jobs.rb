@@ -657,6 +657,33 @@ describe "jobs" do
       assert_raises(::HermesAgent::Client::NotFoundError) { client.jobs.get(created.id) }
     end
 
+    # The v0.23 create params and readers: a job created paused (so it never
+    # fires) with a timezone, carrying the server-stamped origin.
+    it "creates a paused job with a timezone and reads its v0.23 fields" do
+      created = client.jobs.create(name: "hermes-client paused probe", schedule: "0 9 * * *",
+                                   prompt: "Say hello.", timezone: "America/New_York", paused: true,
+                                   paused_reason: "hermes-client test")
+      begin
+        assert_equal("paused", created.state)
+        assert_equal(false, created.enabled?)
+        assert_equal("hermes-client test", created.paused_reason)
+        assert_equal("America/New_York", created.timezone)
+        assert_equal(0, created.failure_streak)
+        assert_nil(created.last_failure)
+        assert_instance_of(::HermesAgent::Client::Entities::JobOrigin, created.origin)
+        assert_equal("api_server", created.origin.platform)
+
+        updated = client.jobs.update(created.id, timezone: "Europe/London")
+        assert_equal("Europe/London", updated.timezone)
+
+        listed = client.jobs.list(include_disabled: true).find { |job| job.id == created.id }
+        refute_nil(listed)
+        assert_nil(listed.live_execution)
+      ensure
+        client.jobs.delete(created.id)
+      end
+    end
+
     # Confirms the /run (trigger) path against the live server. Trigger is
     # asynchronous — it advances next_run_at to "now" for the scheduler's next
     # tick and returns immediately. We delete right after, which cancels any
@@ -667,7 +694,7 @@ describe "jobs" do
       created = client.jobs.create(name: "hermes-client trigger probe", schedule: "every 12h",
                                    prompt: "Say hello.", repeat: 1)
       begin
-        triggered = client.jobs.trigger(created.id)
+        triggered = client.jobs.trigger(created.id, prompt: "Reply with one word.")
         assert_instance_of(::HermesAgent::Client::Entities::Job, triggered)
         assert_equal(created.id, triggered.id)
       ensure
@@ -693,11 +720,40 @@ describe "jobs" do
       end
     end
 
-    # A bad schedule is rejected as a 500 (ServerError), not a 400, even though
-    # it is really invalid user input — see the resource's create YARD.
-    it "raises ServerError for an unparseable schedule" do
-      assert_raises(::HermesAgent::Client::ServerError) do
-        client.jobs.create(name: "hermes-client bad-schedule", schedule: "not a real schedule")
+    # Since v0.23 a bad schedule is a 400 (it was a 500 before), and the message
+    # lists the accepted syntaxes.
+    it "raises BadRequestError for an unparseable schedule on create" do
+      error = assert_raises(::HermesAgent::Client::BadRequestError) do
+        client.jobs.create(name: "hermes-client bad-schedule", schedule: "not a real schedule",
+                           prompt: "Say hello.")
+      end
+      assert_match(/Invalid schedule/, error.message)
+    end
+
+    it "raises BadRequestError for an unparseable schedule on update" do
+      created = client.jobs.create(name: "hermes-client bad-schedule patch", schedule: "every 12h",
+                                   prompt: "Say hello.")
+      begin
+        assert_raises(::HermesAgent::Client::BadRequestError) do
+          client.jobs.update(created.id, schedule: "not a real schedule")
+        end
+      ensure
+        client.jobs.delete(created.id)
+      end
+    end
+
+    # A bare duration is a recurring interval since v0.23 (it was one-shot
+    # before). The job is created paused, so it never fires.
+    it "parses a bare duration as a recurring interval" do
+      created = client.jobs.create(name: "hermes-client bare duration", schedule: "30m",
+                                   prompt: "Say hello.", paused: true)
+      begin
+        assert(created.schedule.interval?)
+        assert_equal(30, created.schedule.minutes)
+        assert_equal("every 30m", created.schedule.display)
+        assert_nil(created.repeat.times)
+      ensure
+        client.jobs.delete(created.id)
       end
     end
   end

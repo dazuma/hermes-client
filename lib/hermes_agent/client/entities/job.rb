@@ -79,7 +79,9 @@ module HermesAgent
 
         ##
         # A human-readable rendering of the schedule (e.g. `"every 120m"`,
-        # `"0 9 * * *"`, or `"once at 2027-02-03 14:00"`).
+        # `"once in 2h"`, `"once at 2027-02-03 14:00"`, or `"every monday
+        # 9am"`). It is not necessarily the input string: `"every 2h"` displays
+        # as `"every 120m"`.
         # @return [String, nil]
         #
         def display
