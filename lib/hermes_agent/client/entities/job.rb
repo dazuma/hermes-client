@@ -7,13 +7,13 @@ module HermesAgent
     module Entities
       ##
       # The repeat policy of a {Job} ({Job#repeat}): how many times the job runs
-      # before the server deletes it, and how many runs it has completed so far.
+      # before it completes, and how many runs it has completed so far.
       #
       class JobRepeat < Entity
         ##
         # The maximum number of runs, or `nil` for an unbounded (uncapped)
-        # recurring job. Once a capped job reaches this many runs the server
-        # deletes it.
+        # recurring job. One-shot jobs get `1`. Once a capped job reaches this
+        # many runs it moves to the `"completed"` {Job#state}.
         # @return [Integer, nil]
         #
         def times
@@ -514,7 +514,7 @@ module HermesAgent
         end
 
         ##
-        # Whether the job is enabled (`false` while paused).
+        # Whether the job is enabled (`false` while paused or once completed).
         # @return [boolean, nil]
         #
         def enabled?
@@ -522,9 +522,15 @@ module HermesAgent
         end
 
         ##
-        # The lifecycle state, e.g. `"scheduled"` or `"paused"`. (There is no
-        # terminal state — an exhausted one-shot or capped job is deleted by the
-        # server.)
+        # The lifecycle state:
+        #
+        # - `"scheduled"` — active, waiting for {#next_run_at}.
+        # - `"paused"` — paused (see {#paused_at}); resuming returns it to
+        #   `"scheduled"`.
+        # - `"completed"` — exhausted: a one-shot job after its run, or a capped
+        #   job after its final run. The job is kept with `enabled: false` and
+        #   `next_run_at: nil` until a server retention sweep prunes it.
+        # - `"error"` — the next run time could not be computed.
         # @return [String, nil]
         #
         def state
@@ -557,7 +563,7 @@ module HermesAgent
 
         ##
         # When the job is next scheduled to run, as an ISO-8601 string with
-        # offset.
+        # offset; `nil` once the job is completed.
         # @return [String, nil]
         #
         def next_run_at
@@ -575,7 +581,8 @@ module HermesAgent
 
         ##
         # The outcome of the most recent run: `"ok"` on success or `"error"`
-        # when the run failed; `nil` before the first run.
+        # when the run failed; `nil` before the first run. The server source
+        # also sets `"delivery_failed"`, `"cancelled"`, and `"blocked_config"`.
         # @return [String, nil]
         #
         def last_status

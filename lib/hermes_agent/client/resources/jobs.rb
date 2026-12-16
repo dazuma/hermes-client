@@ -16,11 +16,12 @@ module HermesAgent
       # separately, or absent in some builds; confirm against a server that
       # exposes it.
       #
-      # **No terminal state to poll.** The server **deletes** a job once it is
-      # exhausted: a one-shot (`once`) job is gone after its single run, and a
-      # `repeat`-capped job is gone after its final run. After that, {#get} (and
-      # {#trigger}) raise {NotFoundError} — a client cannot poll such a job for
-      # its outcome once it completes.
+      # **Exhausted jobs are kept, not deleted.** A one-shot (`once`) job after
+      # its single run, or a `repeat`-capped job after its final run, moves to
+      # `state: "completed"` (with `enabled: false` and `next_run_at: nil`). It
+      # drops off the default {#list} (it is disabled), but {#get} still
+      # returns it until a server retention sweep prunes it, after which it is
+      # a {NotFoundError}.
       #
       class Jobs
         ##
@@ -35,11 +36,15 @@ module HermesAgent
 
         ##
         # List the scheduled jobs. By default the server returns only enabled
-        # jobs; pass `include_disabled: true` to include paused/disabled ones.
-        # (The list is never paginated — the full set is always returned.)
+        # jobs; pass `include_disabled: true` to include disabled ones, that is
+        # paused **or completed** jobs. (The list is never paginated — the full
+        # set is always returned.) List entries also carry
+        # {Entities::Job#latest_execution} / {Entities::Job#live_execution},
+        # which other calls do not.
         #
         # @param include_disabled [Boolean] Whether to include disabled
-        #     (paused) jobs. Defaults to `false` (enabled jobs only).
+        #     (paused or completed) jobs. Defaults to `false` (enabled jobs
+        #     only).
         # @return [Array<Entities::Job>] The jobs (empty when there are none).
         # @raise [APIError] If the server returns a non-2xx response.
         #
@@ -109,11 +114,13 @@ module HermesAgent
         ##
         # Retrieve a job by id.
         #
+        # A completed (exhausted) job is still returned, with `state:
+        # "completed"`, until a server retention sweep prunes it.
+        #
         # @param job_id [String] The job id (12 hex characters).
         # @return [Entities::Job] The current job state.
-        # @raise [NotFoundError] If no such job exists — including a job the
-        #     server already deleted because it was exhausted (a `once` job after
-        #     its run, or a capped job after its final run).
+        # @raise [NotFoundError] If no such job exists — including a completed
+        #     job already pruned by the server's retention sweep.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def get(job_id)
@@ -170,8 +177,9 @@ module HermesAgent
         end
 
         ##
-        # Pause a job without deleting it (sets `enabled: false`). Idempotent:
-        # pausing an already-paused job is not an error.
+        # Pause a job without deleting it (sets `enabled: false`). Repeatable:
+        # pausing an already-paused job is not an error, but each call
+        # re-stamps `paused_at`.
         #
         # @param job_id [String] The job id (12 hex characters).
         # @return [Entities::Job] The paused job.
@@ -201,9 +209,10 @@ module HermesAgent
         # This is **asynchronous**: it advances the job's `next_run_at` to "now"
         # so the scheduler picks it up on its next tick, then returns the job
         # immediately — it does **not** block on or return the run's result, and
-        # `last_run_at` / `last_status` / `repeat.completed` are not yet updated
-        # when it returns. (For a one-shot or final-run job, the job may be
-        # deleted once it fires, so it cannot be polled afterward — see {#get}.)
+        # `last_run_at` / `last_status` are not yet updated when it returns.
+        # The fire is an **extra** run: it does not count toward
+        # `repeat.completed`, and the job's regular `next_run_at` is restored
+        # afterward. Poll {#get} for the outcome.
         #
         # @param job_id [String] The job id (12 hex characters).
         # @param prompt [String, nil] One-off extra context for this fire only
@@ -211,6 +220,8 @@ module HermesAgent
         #     body-less.
         # @return [Entities::Job] The job, with `next_run_at` advanced.
         # @raise [NotFoundError] If no such job exists.
+        # @raise [ServerError] If the job is completed (exhausted): the server
+        #     answers a `500` (source-derived).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def trigger(job_id, prompt: nil)
