@@ -175,7 +175,8 @@ module HermesAgent
 
       ##
       # The structured error payload (the inner `error` object), or `nil` when
-      # the server returned a non-JSON body. Field set is best-effort: expect
+      # the server returned a non-JSON body or the flat jobs envelope
+      # (`{"error": "<message>"}`). Field set is best-effort: expect
       # `message` and `type`, but `param` and `code` may be missing.
       # @return [Hash, nil]
       #
@@ -228,6 +229,10 @@ module HermesAgent
     # for idempotency conflicts (`admission_conflict`,
     # `idempotency_key_conflict`). Read {APIError#code} for the specific
     # reason; on run-control refusals the message equals the code.
+    #
+    # Because the class follows the HTTP status, a `409` whose code is
+    # `not_found` (a run-control identifier mismatch) is a {ConflictError},
+    # not a {NotFoundError}.
     #
     class ConflictError < APIError
     end
