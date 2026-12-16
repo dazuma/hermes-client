@@ -16,11 +16,12 @@ module HermesAgent
       # separately, or absent in some builds; confirm against a server that
       # exposes it.
       #
-      # **No terminal state to poll.** The server **deletes** a job once it is
-      # exhausted: a one-shot (`once`) job is gone after its single run, and a
-      # `repeat`-capped job is gone after its final run. After that, {#get} (and
-      # {#trigger}) raise {NotFoundError} — a client cannot poll such a job for
-      # its outcome once it completes.
+      # **Exhausted jobs are kept, not deleted.** A one-shot (`once`) job after
+      # its single run, or a `repeat`-capped job after its final run, moves to
+      # `state: "completed"` (with `enabled: false` and `next_run_at: nil`). It
+      # drops off the default {#list} (it is disabled), but {#get} still
+      # returns it until a server retention sweep prunes it, after which it is
+      # a {NotFoundError}.
       #
       class Jobs
         ##
@@ -35,11 +36,15 @@ module HermesAgent
 
         ##
         # List the scheduled jobs. By default the server returns only enabled
-        # jobs; pass `include_disabled: true` to include paused/disabled ones.
-        # (The list is never paginated — the full set is always returned.)
+        # jobs; pass `include_disabled: true` to include disabled ones, that is
+        # paused **or completed** jobs. (The list is never paginated — the full
+        # set is always returned.) List entries also carry
+        # {Entities::Job#latest_execution} / {Entities::Job#live_execution},
+        # which other calls do not.
         #
         # @param include_disabled [Boolean] Whether to include disabled
-        #     (paused) jobs. Defaults to `false` (enabled jobs only).
+        #     (paused or completed) jobs. Defaults to `false` (enabled jobs
+        #     only).
         # @return [Array<Entities::Job>] The jobs (empty when there are none).
         # @raise [APIError] If the server returns a non-2xx response.
         #
@@ -50,16 +55,24 @@ module HermesAgent
         end
 
         ##
-        # Create a scheduled job. `name` and `schedule` are required.
+        # Create a scheduled job. `name` and `schedule` are required, and the job
+        # must have something to run: a `prompt` or at least one skill.
         #
         # `schedule` is a string parsed server-side into a `once` / `interval` /
-        # `cron` schedule: a bare duration (`"30m"`), an absolute timestamp
-        # (`"2027-02-03T14:00:00"`), an interval (`"every 30m"`), or a cron
-        # expression (`"0 9 * * *"`). The override slots (`model`, `provider`,
-        # `base_url`, `workdir`, `profile`, `context_from`) are **not** writable
-        # via this API and so are not parameters — they are silently ignored if
-        # sent. A caller who really wants to send unmodeled fields can pass them
-        # through `extra`.
+        # `cron` schedule:
+        #
+        # - an interval (`"every 30m"`), or a bare duration (`"30m"`), which is
+        #   also a **recurring** interval;
+        # - a one-shot relative time (`"in 2h"`) or absolute timestamp
+        #   (`"2027-02-03T14:00:00"`), which runs once;
+        # - a cron expression (`"0 9 * * *"`) or a natural recurring form
+        #   (`"every monday 9am"`, `"weekdays at 9am"`).
+        #
+        # The override slots (`model`, `provider`,
+        # `base_url`, `workdir`, `context_from`) and the script slots (`script`,
+        # `no_agent`) are **not** writable via this API and so are not
+        # parameters — they are silently ignored if sent. A caller who really
+        # wants to send unmodeled fields can pass them through `extra`.
         #
         # @param name [String] The job name (required).
         # @param schedule [String] The schedule string (required; see above).
@@ -70,41 +83,45 @@ module HermesAgent
         #     to `"local"`). Omitted when `nil`. Not validated on write.
         # @param skills [Array<String>, nil] Attached skill names. Omitted when
         #     `nil`.
-        # @param script [String, nil] A script path under `~/.hermes/scripts/`.
-        #     Omitted when `nil`. **Note:** the reference gateway's create
-        #     handler silently drops this field (it stays `null`); kept as a
-        #     parameter for forward-compatibility and other deployments.
-        # @param no_agent [Boolean, nil] Whether to skip the LLM and deliver the
-        #     script's stdout verbatim. Omitted when `nil` (so `false` is sent).
-        #     **Note:** like `script`, silently dropped by the reference
-        #     gateway's create handler (stays `false`).
+        # @param timezone [String, nil] An IANA timezone (e.g.
+        #     `"America/New_York"`) in which cron schedules compute the next run.
+        #     Omitted when `nil`.
+        # @param paused [Boolean, nil] Whether to create the job already paused.
+        #     Omitted only when `nil`, so an explicit `false` is sent.
+        # @param paused_reason [String, nil] The reason recorded for a job
+        #     created paused. Requires `paused: true` (otherwise a `400`); when
+        #     omitted, the server records a default reason. Omitted when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Job] The created job.
-        # @raise [BadRequestError] On a missing `name`/`schedule` (`400`).
-        # @raise [ServerError] On an **unparseable `schedule`** — the server
-        #     returns `500`, not `400`, even though it is really invalid input.
+        # @raise [BadRequestError] On invalid input (`400`): a missing `name` or
+        #     `schedule`, nothing to run (no `prompt` or skills), a
+        #     `paused_reason` without `paused: true`, or an **unparseable
+        #     `schedule`** (whose message usually lists the accepted syntaxes).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(name:, schedule:, prompt: nil, repeat: nil, deliver: nil,
-                   skills: nil, script: nil, no_agent: nil, **extra)
+                   skills: nil, timezone: nil, paused: nil, paused_reason: nil, **extra)
           body = {name: name, schedule: schedule, **extra}
           body[:prompt] = prompt unless prompt.nil?
           body[:repeat] = repeat unless repeat.nil?
           body[:deliver] = deliver unless deliver.nil?
           body[:skills] = skills unless skills.nil?
-          body[:script] = script unless script.nil?
-          body[:no_agent] = no_agent unless no_agent.nil?
+          body[:timezone] = timezone unless timezone.nil?
+          body[:paused] = paused unless paused.nil?
+          body[:paused_reason] = paused_reason unless paused_reason.nil?
           Entities::Job.new(@transport.post("/api/jobs", body).body["job"])
         end
 
         ##
         # Retrieve a job by id.
         #
+        # A completed (exhausted) job is still returned, with `state:
+        # "completed"`, until a server retention sweep prunes it.
+        #
         # @param job_id [String] The job id (12 hex characters).
         # @return [Entities::Job] The current job state.
-        # @raise [NotFoundError] If no such job exists — including a job the
-        #     server already deleted because it was exhausted (a `once` job after
-        #     its run, or a capped job after its final run).
+        # @raise [NotFoundError] If no such job exists — including a completed
+        #     job already pruned by the server's retention sweep.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def get(job_id)
@@ -125,20 +142,18 @@ module HermesAgent
         # @param repeat [Integer, nil] A new run cap. Omitted when `nil`.
         # @param deliver [String, nil] A new delivery target. Omitted when `nil`.
         # @param skills [Array<String>, nil] New skill names. Omitted when `nil`.
-        # @param script [String, nil] A new script path. Omitted when `nil`.
-        #     **Note:** silently dropped by the reference gateway (see {#create}).
-        # @param no_agent [Boolean, nil] A new `no_agent` flag. Omitted when
-        #     `nil`. **Note:** silently dropped by the reference gateway (see
-        #     {#create}).
-        # @param extra [Hash] Additional request-body fields merged in as-is.
+        # @param timezone [String, nil] A new IANA timezone for cron schedules.
+        #     Omitted when `nil`.
+        # @param extra [Hash] Additional request-body fields merged in as-is
+        #     (e.g. `enabled:` or `skill:`, which the server also accepts here).
         # @return [Entities::Job] The updated job.
         # @raise [NotFoundError] If no such job exists.
-        # @raise [ServerError] On an **unparseable `schedule`** (`500`, not
-        #     `400`; see {#create}).
+        # @raise [BadRequestError] On invalid input (`400`), such as an
+        #     **unparseable `schedule`** (see {#create}).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def update(job_id, name: nil, schedule: nil, prompt: nil, repeat: nil,
-                   deliver: nil, skills: nil, script: nil, no_agent: nil, **extra)
+                   deliver: nil, skills: nil, timezone: nil, **extra)
           body = {**extra}
           body[:name] = name unless name.nil?
           body[:schedule] = schedule unless schedule.nil?
@@ -146,8 +161,7 @@ module HermesAgent
           body[:repeat] = repeat unless repeat.nil?
           body[:deliver] = deliver unless deliver.nil?
           body[:skills] = skills unless skills.nil?
-          body[:script] = script unless script.nil?
-          body[:no_agent] = no_agent unless no_agent.nil?
+          body[:timezone] = timezone unless timezone.nil?
           Entities::Job.new(@transport.patch("/api/jobs/#{job_id}", body)["job"])
         end
 
@@ -164,8 +178,9 @@ module HermesAgent
         end
 
         ##
-        # Pause a job without deleting it (sets `enabled: false`). Idempotent:
-        # pausing an already-paused job is not an error.
+        # Pause a job without deleting it (sets `enabled: false`). Repeatable:
+        # pausing an already-paused job is not an error, but each call
+        # re-stamps `paused_at`.
         #
         # @param job_id [String] The job id (12 hex characters).
         # @return [Entities::Job] The paused job.
@@ -195,17 +210,26 @@ module HermesAgent
         # This is **asynchronous**: it advances the job's `next_run_at` to "now"
         # so the scheduler picks it up on its next tick, then returns the job
         # immediately — it does **not** block on or return the run's result, and
-        # `last_run_at` / `last_status` / `repeat.completed` are not yet updated
-        # when it returns. (For a one-shot or final-run job, the job may be
-        # deleted once it fires, so it cannot be polled afterward — see {#get}.)
+        # `last_run_at` / `last_status` are not yet updated when it returns.
+        # The fire is an **extra** run: it does not count toward
+        # `repeat.completed`, and the job's regular `next_run_at` is restored
+        # afterward. Poll {#get} for the outcome. Triggering a paused job also
+        # resumes it (the server re-enables it and clears the pause fields).
         #
         # @param job_id [String] The job id (12 hex characters).
+        # @param prompt [String, nil] One-off extra context for this fire only
+        #     (source-derived). Omitted when `nil`, in which case an empty JSON
+        #     object is sent.
         # @return [Entities::Job] The job, with `next_run_at` advanced.
         # @raise [NotFoundError] If no such job exists.
+        # @raise [ServerError] If the job is in a terminal state (`"completed"`
+        #     or `"error"`): the server answers a `500` (source-derived).
         # @raise [APIError] If the server returns another non-2xx response.
         #
-        def trigger(job_id)
-          Entities::Job.new(@transport.post("/api/jobs/#{job_id}/run", {}).body["job"])
+        def trigger(job_id, prompt: nil)
+          body = {}
+          body[:prompt] = prompt unless prompt.nil?
+          Entities::Job.new(@transport.post("/api/jobs/#{job_id}/run", body).body["job"])
         end
       end
     end

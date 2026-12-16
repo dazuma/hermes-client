@@ -145,9 +145,8 @@ means for the client:
   flat-string branches).
 - **Structured fields are best-effort:** `message`/`type` are usually present but
   `param`/`code` may be `null` or omitted — treat the readers accordingly.
-- A bad jobs `schedule` is a **`500`** that is really invalid input, so the
-  `>= 500` → `ServerError` body is at least partly user-caused (documented on the
-  jobs methods so callers aren't surprised).
+- A bad jobs `schedule` is a **`400`** (`BadRequestError`) on create and update;
+  it was a `500` before Hermes v0.23. The message lists the accepted syntaxes.
 
 ### Streaming
 
@@ -435,16 +434,16 @@ the full approval-flow wire shapes are in
 ```ruby
 client.jobs.list                              # GET    /api/jobs          => [Job]
 client.jobs.create(name:, schedule:,          # POST   /api/jobs          => Job
-                   prompt: nil, repeat: nil, deliver: nil,
-                   skills: nil, script: nil, no_agent: nil)
+                   prompt: nil, repeat: nil, deliver: nil, skills: nil,
+                   timezone: nil, paused: nil, paused_reason: nil)
 client.jobs.get(job_id)                       # GET    /api/jobs/{id}      => Job
 client.jobs.update(job_id,                    # PATCH  /api/jobs/{id}      => Job
                    name: nil, schedule: nil, prompt: nil, repeat: nil,
-                   deliver: nil, skills: nil, script: nil, no_agent: nil)
+                   deliver: nil, skills: nil, timezone: nil)
 client.jobs.delete(job_id)                    # DELETE /api/jobs/{id}      => true (server: {ok:true})
 client.jobs.pause(job_id)                     # POST   /api/jobs/{id}/pause  => Job
 client.jobs.resume(job_id)                    # POST   /api/jobs/{id}/resume => Job
-client.jobs.trigger(job_id)                   # POST   /api/jobs/{id}/run    => Job (fire out-of-schedule)
+client.jobs.trigger(job_id, prompt: nil)      # POST   /api/jobs/{id}/run    => Job (fire out-of-schedule)
 ```
 
 (Plus `**extra` on `create`/`update`, per the request-parameter convention —
@@ -456,37 +455,57 @@ so `Jobs` carries its own prefix. Full request/entity/lifecycle/error wire detai
 
 - **`trigger`, not `run`, for `POST /api/jobs/{id}/run`** — matches the docs' verb
   and avoids colliding with the `runs` resource. It is **asynchronous**: it returns
-  the `Job` (with `next_run_at` advanced), not the run's result.
-- **A reaped job is a plain `404`.** One-shot and `repeat.times`-capped jobs are
-  **deleted by the server once exhausted** — there is no terminal job *state*, so
-  `get`/`trigger` on such a job raise `NotFoundError` like any 404. Documented on
-  those methods: a client cannot poll a finished one-shot job for its outcome.
+  the `Job` (with `next_run_at` advanced), not the run's result. The fire is an
+  extra run (it does not count toward `repeat.completed`). The optional
+  `prompt:` adds one-off context for that fire; without it the POST body is
+  empty.
+- **Exhausted jobs are kept as `state: "completed"`.** One-shot and
+  `repeat.times`-capped jobs are no longer deleted once exhausted: they stay with
+  `enabled: false` and `next_run_at: nil`, drop off the default `list`, and `get`
+  still returns them until a server retention sweep prunes them (then
+  `NotFoundError`). `trigger` on a completed job is a `500` (`ServerError`).
+  Documented on the resource, `get`, `trigger`, and `Job#state`.
 - **Params exposed:** `name`/`schedule` (required), `prompt`, `repeat`, `deliver`,
-  `skills`, plus `script`/`no_agent`. The server **silently drops `script`/`no_agent`**
-  and **ignores `model`/`provider`/`base_url`/`workdir`/`profile`/`context_from`** —
-  so the latter group is **not** exposed as params (read-only entity readers only),
-  while `script`/`no_agent` are kept as **no-ops on this server** for forward-compat.
+  `skills`, and `timezone` on both `create` and `update`; `paused`/`paused_reason`
+  on `create` only. The server **silently drops `script`/`no_agent`** and
+  **ignores `model`/`provider`/`base_url`/`workdir`/`context_from`**, so none of
+  those are params (read-only entity readers only). PATCH also accepts `enabled`
+  and `skill`; those stay reachable through `**extra` rather than named params.
+  The server rejects a job with nothing to run (no `prompt`, script, or skills)
+  with a `400`.
 - **`include_disabled:`** on `list` → the undocumented `?include_disabled=true`
-  query param (default excludes disabled/paused jobs).
+  query param (default excludes disabled jobs, that is paused **or completed**
+  ones).
 
 **`Job` entity modeling** (follow [[entity-conventions]] — a reader for every
 field in the entity table in `hermes-api-server.md`; here are the resource-
 specific decisions that convention alone doesn't settle):
 
-- Wrap the two nested objects as their own prefixed sub-entities (one file,
-  `entities/job.rb`, holds all three — as `run.rb` holds `Run`/`RunUsage`/etc.):
+- Wrap the nested objects as their own prefixed sub-entities (one file,
+  `entities/job.rb`, holds them all — as `run.rb` holds `Run`/`RunUsage`/etc.):
   - **`JobSchedule`** for `schedule` — a **tagged union on `kind`**, modeled the
     way `RunEvent` handles its heterogeneous `event` field: one wrapper with a
     `kind` reader, `once?`/`interval?`/`cron?` predicates, `display`, and a
     reader for each kind's payload (`run_at`, `minutes`, `expr`) that is `nil`
     when not of that kind. (Do **not** make polymorphic subclasses.)
   - **`JobRepeat`** for `repeat` — `times` (nullable) and `completed`.
-- **`origin` and `enabled_toolsets` are always `null` via this API** (the wire
-  doc explains why and gives their internal shapes). Keep them as plain
-  passthrough readers (raw value / `nil`), with `#to_h` / `#[]` as the escape
-  hatch — do **not** invent wrapper classes.
+  - **`JobOrigin`** for `origin`, now populated on API-created jobs (`platform`,
+    `chat_id`, and the request-provenance fields).
+  - **`JobFailure`** for `last_failure` (`at`, `detail`; sticky across later
+    successes).
+  - **`JobExecution`** for the list-only `latest_execution` / `live_execution`
+    (the source-derived execution row).
+- **`enabled_toolsets` and `monitor_state` stay raw passthroughs** (always `null`
+  via this API, shape unobserved), with `#to_h` / `#[]` as the escape hatch — do
+  **not** invent wrapper classes for them.
+- **`profile` was removed** from the entity and has no reader. The optional keys
+  that appear only when set (`grace_minutes`, `catch_up`, … — see the wire
+  reference) get **no readers**: they are source-derived and never observed, so
+  the class YARD points at `#to_h` for them.
 - Boolean readers: `no_agent?` is strict (`!!` — absent means the agent runs)
   while `enabled?` is a nilable passthrough; see the boolean-reader convention.
+  `JobExecution#handoff_pending?` is nilable and maps the server's SQLite `0`/`1`
+  integer explicitly (**not** `!!`, since `!!0` is `true` in Ruby).
 - **Timestamps stay strings.** `created_at` / `next_run_at` / `last_run_at` /
   `paused_at` are **ISO-8601 strings with offset** — unlike the runs/responses
   epoch-float timestamps. Expose them verbatim (no Time parsing); just note the
@@ -501,13 +520,15 @@ against the live `hermes-test` gateway):
   returns session-continuity headers, so `patch` returns the **bare parsed body**
   (like `get`/`delete`), not a `Transport::Result`. `create`/`pause`/`resume`/
   `trigger` go through `post`; the resource just takes `.body` off its `Result`.
-- **`pause`/`resume`/`trigger` are body-less POSTs** (no JSON body sent).
+- **`pause`/`resume`/`trigger` POST an empty JSON object** (`trigger` sends
+  `{"prompt": …}` only when given one).
 - **`delete` maps `{ok: true}` → `true`** (the only endpoint not returning a job).
-- **Surprising error mapping to document + test:** `create`/`update` with an
-  unparseable `schedule` raises **`ServerError` (500)**, not `BadRequestError`,
-  even though it's really invalid input (see Errors). The other validation
-  failures (missing `name`/`schedule`, bad id) are the expected `400`/`404`. Note
-  this in the method YARD so callers aren't surprised.
+- **Validation errors are `400`s:** `create`/`update` with an unparseable
+  `schedule` raise `BadRequestError` (it was a `500` before Hermes v0.23), as do
+  the other validation failures (missing `name`/`schedule`, nothing to run, bad
+  id); an unknown id is a `404`.
+- **Bare durations are recurring:** a `"30m"` schedule parses to an `interval`
+  (it was one-shot before v0.23); `"in 2h"` is the one-shot relative form.
 
 ### `client.models` / `client.capabilities` — discovery (`/v1`)
 

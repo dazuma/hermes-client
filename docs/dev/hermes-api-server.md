@@ -162,6 +162,7 @@ a bare-string envelope — **no `type`/`code`/`param`**:
 | `404` | `"Job not found"` | well-formed but unknown id (GET / run / etc.). |
 | `400` | `"Name is required"` | create with no `name` (validated **first**). |
 | `400` | `"Schedule is required"` | create with `name` but no `schedule`. |
+| `400` | `"Cron job has nothing to run: the prompt is blank and no script or skill(s) are set. …"` | create (or an update that would empty the payload) with no `prompt` and no skills. A create needs a `prompt` or `skills` (observed 2026-12-16; source: `cron/jobs.py`). |
 | `400` | `"Invalid schedule '…'. Use:\n  - Interval: …"` | unparseable `schedule` on create **or PATCH**. Was `500` before v0.23. The message lists the accepted syntaxes. |
 | `400` | `"Name must be ≤ 200 characters"`, `"Prompt must be ≤ 5000 characters"`, `"Repeat must be a positive integer"`, `"No valid fields to update"`, `"<Field> must be a string"` | Further validation (source-derived). |
 | `500` | redacted exception text | e.g. `/run` on a completed job (source-derived). |
@@ -1033,7 +1034,8 @@ Endpoints (all return `{"job": <job>}` unless noted; list returns `{"jobs": […
 - **GET `/api/jobs`** — list. No pagination; an **undocumented
   `?include_disabled=true|1`** widens the result (default **excludes** disabled,
   i.e. paused or completed, jobs). List entries additionally carry
-  `latest_execution` and `live_execution` (both `null` when idle).
+  `latest_execution` (the newest execution of any status; `null` if the job
+  never ran) and `live_execution` (a claimed/running one; `null` when idle).
 - **POST `/api/jobs`** — create. Returns **`200`** (not the runs `202`).
 - **GET `/api/jobs/{job_id}`** — fetch definition + last-run state.
 - **PATCH `/api/jobs/{job_id}`** — partial update; sent fields merged onto the job.
@@ -1130,7 +1132,7 @@ toys gateway probe POST /api/jobs \
 | `enabled_toolsets` | array\|null | Always `null` via this API. |
 | `workdir` | string\|null | Read-only via this API. |
 | `timezone` | string | **New; present only when set** (e.g. `"America/New_York"`). Cron/weekly schedules compute `next_run_at` in that zone. |
-| `latest_execution` / `live_execution` | object\|null | **List responses only.** `null` when idle. A `cron/executions` row (source-derived, `cron/executions.py`); see below. |
+| `latest_execution` / `live_execution` | object\|null | **List responses only.** `latest_execution` is the newest row of any status (`null` if never run); `live_execution` is the newest `claimed`/`running` row (`null` when idle). A `cron/executions` row (source-derived, `cron/executions.py`); see below. |
 
 **Execution row** (`latest_execution` / `live_execution`; source-derived):
 

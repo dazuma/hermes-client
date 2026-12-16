@@ -7,13 +7,13 @@ module HermesAgent
     module Entities
       ##
       # The repeat policy of a {Job} ({Job#repeat}): how many times the job runs
-      # before the server deletes it, and how many runs it has completed so far.
+      # before it completes, and how many runs it has completed so far.
       #
       class JobRepeat < Entity
         ##
         # The maximum number of runs, or `nil` for an unbounded (uncapped)
-        # recurring job. Once a capped job reaches this many runs the server
-        # deletes it.
+        # recurring job. One-shot jobs get `1`. Once a capped job reaches this
+        # many runs it moves to the `"completed"` {Job#state}.
         # @return [Integer, nil]
         #
         def times
@@ -79,7 +79,9 @@ module HermesAgent
 
         ##
         # A human-readable rendering of the schedule (e.g. `"every 120m"`,
-        # `"0 9 * * *"`, or `"once at 2027-02-03 14:00"`).
+        # `"once in 2h"`, `"once at 2027-02-03 14:00"`, or `"every monday
+        # 9am"`). It is not necessarily the input string: `"every 2h"` displays
+        # as `"every 120m"`.
         # @return [String, nil]
         #
         def display
@@ -115,6 +117,232 @@ module HermesAgent
       end
 
       ##
+      # The originating channel of a {Job} ({Job#origin}). The server stamps it
+      # on API-created jobs (`platform: "api_server"`, `chat_id: "api"`) along
+      # with whatever request-provenance details it saw; those optional fields
+      # are `nil` when absent. Used for `deliver: "origin"`.
+      #
+      # Field readers are best-effort; {#to_h} remains the source of truth.
+      #
+      class JobOrigin < Entity
+        ##
+        # The originating platform, e.g. `"api_server"` for an API-created job.
+        # @return [String, nil]
+        #
+        def platform
+          self["platform"]
+        end
+
+        ##
+        # The originating chat id, e.g. `"api"` for an API-created job.
+        # @return [String, nil]
+        #
+        def chat_id
+          self["chat_id"]
+        end
+
+        ##
+        # The source IP of the creating request.
+        # @return [String, nil]
+        #
+        def source_ip
+          self["source_ip"]
+        end
+
+        ##
+        # The peer IP of the creating connection.
+        # @return [String, nil]
+        #
+        def peer_ip
+          self["peer_ip"]
+        end
+
+        ##
+        # The `X-Forwarded-For` value of the creating request, when present.
+        # @return [String, nil]
+        #
+        def forwarded_for
+          self["forwarded_for"]
+        end
+
+        ##
+        # The `X-Real-IP` value of the creating request, when present.
+        # @return [String, nil]
+        #
+        def real_ip
+          self["real_ip"]
+        end
+
+        ##
+        # The `User-Agent` of the creating request.
+        # @return [String, nil]
+        #
+        def user_agent
+          self["user_agent"]
+        end
+
+        ##
+        # The authenticated peer principal of the creating request, when known.
+        # @return [String, nil]
+        #
+        def peer_principal
+          self["peer_principal"]
+        end
+      end
+
+      ##
+      # The most recent failure of a {Job} ({Job#last_failure}). It is
+      # **sticky**: a later successful run does not clear it, so it records the
+      # last failure ever seen, not the outcome of the last run (use
+      # {Job#last_status} for that).
+      #
+      # Field readers are best-effort; {#to_h} remains the source of truth.
+      #
+      class JobFailure < Entity
+        ##
+        # When the failure happened, as an ISO-8601 string with offset.
+        # @return [String, nil]
+        #
+        def at
+          self["at"]
+        end
+
+        ##
+        # The failure detail (the same text as {Job#last_error} at the time).
+        # @return [String, nil]
+        #
+        def detail
+          self["detail"]
+        end
+      end
+
+      ##
+      # An execution row of a {Job} ({Job#latest_execution} /
+      # {Job#live_execution}): one claimed or running (or finished) fire of the
+      # job. Present only on entries returned by the jobs list.
+      #
+      # The shape is **source-derived** (the server's cron execution store) and
+      # was not observed live, so readers are especially best-effort; {#to_h}
+      # remains the source of truth. The row may also carry columns added by
+      # later server migrations (e.g. `delivery_outcome`, `scheduled_instant`,
+      # `progress_at`), which have no readers; reach them through {#to_h} /
+      # {#[]}.
+      #
+      class JobExecution < Entity
+        ##
+        # The execution id.
+        # @return [String, nil]
+        #
+        def id
+          self["id"]
+        end
+
+        ##
+        # The id of the job this execution belongs to.
+        # @return [String, nil]
+        #
+        def job_id
+          self["job_id"]
+        end
+
+        ##
+        # The dispatch backend that ran the execution, e.g. `"direct"`,
+        # `"builtin"`, or the name of a scheduler provider.
+        # @return [String, nil]
+        #
+        def source
+          self["source"]
+        end
+
+        ##
+        # The execution status: `"claimed"`, `"running"`, `"completed"`,
+        # `"failed"`, `"unknown"`, `"cancelled"`, or `"missed"`.
+        # @return [String, nil]
+        #
+        def status
+          self["status"]
+        end
+
+        ##
+        # When the execution was claimed, as an ISO-8601 string.
+        # @return [String, nil]
+        #
+        def claimed_at
+          self["claimed_at"]
+        end
+
+        ##
+        # When the execution started, as an ISO-8601 string; `nil` if not yet.
+        # @return [String, nil]
+        #
+        def started_at
+          self["started_at"]
+        end
+
+        ##
+        # When the execution finished, as an ISO-8601 string; `nil` if not yet.
+        # @return [String, nil]
+        #
+        def finished_at
+          self["finished_at"]
+        end
+
+        ##
+        # The error detail of a failed execution, or `nil`.
+        # @return [String, nil]
+        #
+        def error
+          self["error"]
+        end
+
+        ##
+        # The id of the process running the execution.
+        # @return [String, nil]
+        #
+        def process_id
+          self["process_id"]
+        end
+
+        ##
+        # The OS pid of the process running the execution.
+        # @return [Integer, nil]
+        #
+        def pid
+          self["pid"]
+        end
+
+        ##
+        # When the running process started.
+        # @return [Integer, nil]
+        #
+        def process_started_at
+          self["process_started_at"]
+        end
+
+        ##
+        # Whether a handoff of the execution is pending. The server stores this
+        # as a SQLite `0`/`1` integer; this reader maps `1`/`true` to `true` and
+        # `0`/`false` to `false`, and returns `nil` when the field is absent.
+        # @return [boolean, nil]
+        #
+        def handoff_pending?
+          case self["handoff_pending"]
+          when nil then nil
+          when 0, false then false
+          else true
+          end
+        end
+
+        ##
+        # When the pending handoff started, in epoch seconds; `nil` when none.
+        # @return [Float, nil]
+        #
+        def handoff_started_at
+          self["handoff_started_at"]
+        end
+      end
+
+      ##
       # A scheduled background job from the Jobs API (`/api/jobs`): a cron-like
       # recurring task, a one-shot deferred task, or a watchdog script. The same
       # object is returned by create, get, list, update, pause, resume, and
@@ -124,9 +352,17 @@ module HermesAgent
       # {#last_run_at} / {#paused_at}) are **ISO-8601 strings with an offset**,
       # not the epoch floats the runs and responses APIs use; they are exposed
       # verbatim with no Time parsing. The override slots ({#model} /
-      # {#provider} / {#base_url} / {#workdir} / {#profile} / {#context_from}) are
-      # **read-only** here — the HTTP API ignores them on create/update, so they
-      # are surfaced as readers but are not create/update parameters.
+      # {#provider} / {#base_url} / {#workdir} / {#context_from}) and the script
+      # slots ({#script} / {#no_agent?}) are **read-only** here — the HTTP API
+      # ignores them on create/update, so they are surfaced as readers but are
+      # not create/update parameters.
+      #
+      # Some further keys appear in the payload only when set (e.g.
+      # `grace_minutes`, `catch_up`, `wrap_response`, `reasoning_effort`,
+      # `failure_deliver`, `interpreter`, `attach_to_session`, and the transient
+      # `manual_run_at` / `manual_run_prompt` / `fire_claim` / `run_claim`).
+      # They are known only from the server source and have no readers; reach
+      # them through {#to_h} / {#[]}.
       #
       # Field readers are best-effort; {#to_h} remains the source of truth.
       #
@@ -221,6 +457,32 @@ module HermesAgent
         end
 
         ##
+        # The path of a monitor (watchdog) script. Always `nil` via this API.
+        # @return [String, nil]
+        #
+        def monitor_script
+          self["monitor_script"]
+        end
+
+        ##
+        # The URL of a monitor (watchdog) check. Always `nil` via this API.
+        # @return [String, nil]
+        #
+        def monitor_url
+          self["monitor_url"]
+        end
+
+        ##
+        # The monitor's state, passed through raw. Always `nil` via this API and
+        # its populated shape was never observed, so it is not wrapped — use
+        # {#to_h} / {#[]} if a shape appears.
+        # @return [Object, nil]
+        #
+        def monitor_state
+          self["monitor_state"]
+        end
+
+        ##
         # The source to pull run context from. **Read-only via this API**.
         # @return [String, nil]
         #
@@ -256,7 +518,7 @@ module HermesAgent
         end
 
         ##
-        # Whether the job is enabled (`false` while paused).
+        # Whether the job is enabled (`false` while paused or once completed).
         # @return [boolean, nil]
         #
         def enabled?
@@ -264,9 +526,15 @@ module HermesAgent
         end
 
         ##
-        # The lifecycle state, e.g. `"scheduled"` or `"paused"`. (There is no
-        # terminal state — an exhausted one-shot or capped job is deleted by the
-        # server.)
+        # The lifecycle state:
+        #
+        # - `"scheduled"` — active, waiting for {#next_run_at}.
+        # - `"paused"` — paused (see {#paused_at}); resuming returns it to
+        #   `"scheduled"`.
+        # - `"completed"` — exhausted: a one-shot job after its run, or a capped
+        #   job after its final run. The job is kept with `enabled: false` and
+        #   `next_run_at: nil` until a server retention sweep prunes it.
+        # - `"error"` — the next run time could not be computed.
         # @return [String, nil]
         #
         def state
@@ -299,7 +567,7 @@ module HermesAgent
 
         ##
         # When the job is next scheduled to run, as an ISO-8601 string with
-        # offset.
+        # offset; `nil` once the job is completed.
         # @return [String, nil]
         #
         def next_run_at
@@ -317,7 +585,8 @@ module HermesAgent
 
         ##
         # The outcome of the most recent run: `"ok"` on success or `"error"`
-        # when the run failed; `nil` before the first run.
+        # when the run failed; `nil` before the first run. The server source
+        # also sets `"delivery_failed"`, `"cancelled"`, and `"blocked_config"`.
         # @return [String, nil]
         #
         def last_status
@@ -343,6 +612,34 @@ module HermesAgent
         end
 
         ##
+        # The delivery targets (e.g. `["slack:C0123456"]`) whose delivery on the
+        # last run was not confirmed, or `nil` when none.
+        # @return [Array<String>, nil]
+        #
+        def last_delivery_unverified
+          self["last_delivery_unverified"]
+        end
+
+        ##
+        # The most recent failure, wrapped in a {JobFailure}; `nil` if the job
+        # has never failed. **Sticky:** a later successful run does not clear
+        # it.
+        # @return [JobFailure, nil]
+        #
+        def last_failure
+          raw = self["last_failure"]
+          raw.is_a?(::Hash) ? JobFailure.new(raw) : nil
+        end
+
+        ##
+        # The number of consecutive failed runs (`0` after a success).
+        # @return [Integer, nil]
+        #
+        def failure_streak
+          self["failure_streak"]
+        end
+
+        ##
         # The delivery target, e.g. `"local"`, `"origin"`, `"telegram"`, or
         # `"platform:chat_id"`. Defaults to `"local"`.
         # @return [String, nil]
@@ -352,13 +649,13 @@ module HermesAgent
         end
 
         ##
-        # The originating channel info (for `deliver: "origin"`), passed through
-        # raw; `nil` for locally created jobs. Its populated shape was never
-        # observed, so it is not wrapped — use {#to_h} / {#[]} if a shape appears.
-        # @return [Object, nil]
+        # The originating channel (used by `deliver: "origin"`), wrapped in a
+        # {JobOrigin}. Populated on API-created jobs; `nil` when absent.
+        # @return [JobOrigin, nil]
         #
         def origin
-          self["origin"]
+          raw = self["origin"]
+          raw.is_a?(::Hash) ? JobOrigin.new(raw) : nil
         end
 
         ##
@@ -381,12 +678,36 @@ module HermesAgent
         end
 
         ##
-        # The Hermes profile the job runs under. **Read-only via this API**;
-        # `nil` = the scheduler's existing profile.
+        # The IANA timezone (e.g. `"America/New_York"`) in which cron schedules
+        # compute {#next_run_at}. The field is present only when set; `nil`
+        # otherwise.
         # @return [String, nil]
         #
-        def profile
-          self["profile"]
+        def timezone
+          self["timezone"]
+        end
+
+        ##
+        # The job's most recent execution row, wrapped in a {JobExecution}.
+        # It may be finished (completed, failed, …). Present only on entries
+        # returned by the jobs list; `nil` if the job has never run, or on any
+        # other call.
+        # @return [JobExecution, nil]
+        #
+        def latest_execution
+          raw = self["latest_execution"]
+          raw.is_a?(::Hash) ? JobExecution.new(raw) : nil
+        end
+
+        ##
+        # The job's in-flight execution row, wrapped in a {JobExecution}.
+        # Present only on entries returned by the jobs list; `nil` when nothing
+        # is running or on any other call.
+        # @return [JobExecution, nil]
+        #
+        def live_execution
+          raw = self["live_execution"]
+          raw.is_a?(::Hash) ? JobExecution.new(raw) : nil
         end
       end
     end
