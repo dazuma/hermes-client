@@ -520,8 +520,8 @@ against the live `hermes-test` gateway):
   returns session-continuity headers, so `patch` returns the **bare parsed body**
   (like `get`/`delete`), not a `Transport::Result`. `create`/`pause`/`resume`/
   `trigger` go through `post`; the resource just takes `.body` off its `Result`.
-- **`pause`/`resume`/`trigger` are body-less POSTs** (an empty JSON object;
-  `trigger` sends `{"prompt": …}` only when given one).
+- **`pause`/`resume`/`trigger` POST an empty JSON object** (`trigger` sends
+  `{"prompt": …}` only when given one).
 - **`delete` maps `{ok: true}` → `true`** (the only endpoint not returning a job).
 - **Validation errors are `400`s:** `create`/`update` with an unparseable
   `schedule` raise `BadRequestError` (it was a `500` before Hermes v0.23), as do

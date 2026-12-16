@@ -1034,7 +1034,8 @@ Endpoints (all return `{"job": <job>}` unless noted; list returns `{"jobs": […
 - **GET `/api/jobs`** — list. No pagination; an **undocumented
   `?include_disabled=true|1`** widens the result (default **excludes** disabled,
   i.e. paused or completed, jobs). List entries additionally carry
-  `latest_execution` and `live_execution` (both `null` when idle).
+  `latest_execution` (the newest execution of any status; `null` if the job
+  never ran) and `live_execution` (a claimed/running one; `null` when idle).
 - **POST `/api/jobs`** — create. Returns **`200`** (not the runs `202`).
 - **GET `/api/jobs/{job_id}`** — fetch definition + last-run state.
 - **PATCH `/api/jobs/{job_id}`** — partial update; sent fields merged onto the job.
@@ -1131,7 +1132,7 @@ toys gateway probe POST /api/jobs \
 | `enabled_toolsets` | array\|null | Always `null` via this API. |
 | `workdir` | string\|null | Read-only via this API. |
 | `timezone` | string | **New; present only when set** (e.g. `"America/New_York"`). Cron/weekly schedules compute `next_run_at` in that zone. |
-| `latest_execution` / `live_execution` | object\|null | **List responses only.** `null` when idle. A `cron/executions` row (source-derived, `cron/executions.py`); see below. |
+| `latest_execution` / `live_execution` | object\|null | **List responses only.** `latest_execution` is the newest row of any status (`null` if never run); `live_execution` is the newest `claimed`/`running` row (`null` when idle). A `cron/executions` row (source-derived, `cron/executions.py`); see below. |
 
 **Execution row** (`latest_execution` / `live_execution`; source-derived):
 
