@@ -25,7 +25,8 @@ module HermesAgent
         end
 
         ##
-        # Check whether the server is healthy.
+        # Check whether the server is healthy. This endpoint needs no API
+        # key.
         #
         # @return [Entities::Health] The health result; {Entities::Health#status}
         #     is `"ok"` on a healthy server.
@@ -36,9 +37,14 @@ module HermesAgent
 
         ##
         # Fetch detailed server health, including gateway state, per-platform
-        # connection status, and the active-agent count.
+        # connection status, readiness checks, and the active-agent count.
+        #
+        # Unlike {#check}, this endpoint requires the API key: construct the
+        # client with `api_key:`.
         #
         # @return [Entities::HealthDetails] The detailed health result.
+        # @raise [AuthenticationError] if the client has no API key or the key
+        #     is rejected.
         #
         def detailed
           Entities::HealthDetails.new(@transport.get("/health/detailed"))
