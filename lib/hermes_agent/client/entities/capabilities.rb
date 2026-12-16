@@ -66,6 +66,38 @@ module HermesAgent
       end
 
       ##
+      # The server's support for `Idempotency-Key` on run creation
+      # ({Features#runs_idempotency}).
+      #
+      class RunsIdempotency < Entity
+        ##
+        # Whether run creation honors `Idempotency-Key`. An absent flag is
+        # treated as unsupported (`false`).
+        # @return [boolean]
+        #
+        def supported?
+          !!self["supported"]
+        end
+
+        ##
+        # Whether idempotency records are stored durably (survive a gateway
+        # restart). An absent flag is treated as `false`.
+        # @return [boolean]
+        #
+        def durable?
+          !!self["durable"]
+        end
+
+        ##
+        # How long, in seconds, an idempotency record is retained.
+        # @return [Integer, nil]
+        #
+        def retention_seconds
+          self["retention_seconds"]
+        end
+      end
+
+      ##
       # The server's feature matrix ({Capabilities#features}).
       #
       # Each reader returns whether the server advertises that feature: `true`
@@ -115,6 +147,17 @@ module HermesAgent
         end
 
         ##
+        # How run creation honors `Idempotency-Key`, wrapped in a
+        # {RunsIdempotency} entity. Unlike the other features this is an
+        # object, not a flag. Returns `nil` when the field is absent.
+        # @return [RunsIdempotency, nil]
+        #
+        def runs_idempotency
+          raw = self["runs_idempotency"]
+          raw.is_a?(::Hash) ? RunsIdempotency.new(raw) : nil
+        end
+
+        ##
         # Whether run status polling is supported.
         # @return [boolean]
         #
@@ -139,6 +182,23 @@ module HermesAgent
         end
 
         ##
+        # Whether steering a running run is supported.
+        # @return [boolean]
+        #
+        def run_steer?
+          !!self["run_steer"]
+        end
+
+        ##
+        # Whether acknowledging a run whose outcome is unknown (so it is
+        # treated as settled) is supported.
+        # @return [boolean]
+        #
+        def run_unknown_resolution?
+          !!self["run_unknown_resolution"]
+        end
+
+        ##
         # Whether responding to a run approval request is supported.
         # @return [boolean]
         #
@@ -160,6 +220,112 @@ module HermesAgent
         #
         def approval_events?
           !!self["approval_events"]
+        end
+
+        ##
+        # Whether the session resources (`/api/sessions`) are supported.
+        # @return [boolean]
+        #
+        def session_resources?
+          !!self["session_resources"]
+        end
+
+        ##
+        # Whether per-request model options (`model_options`) are supported.
+        # @return [boolean]
+        #
+        def model_options?
+          !!self["model_options"]
+        end
+
+        ##
+        # Whether chatting within a session is supported.
+        # @return [boolean]
+        #
+        def session_chat?
+          !!self["session_chat"]
+        end
+
+        ##
+        # Whether streaming session chat is supported.
+        # @return [boolean]
+        #
+        def session_chat_streaming?
+          !!self["session_chat_streaming"]
+        end
+
+        ##
+        # Whether forking a session is supported.
+        # @return [boolean]
+        #
+        def session_fork?
+          !!self["session_fork"]
+        end
+
+        ##
+        # Whether locking a session's model is supported.
+        # @return [boolean]
+        #
+        def session_model_lock?
+          !!self["session_model_lock"]
+        end
+
+        ##
+        # Whether the server streams model reasoning.
+        # @return [boolean]
+        #
+        def reasoning_streaming?
+          !!self["reasoning_streaming"]
+        end
+
+        ##
+        # Whether the admin config read/write API is supported.
+        # @return [boolean]
+        #
+        def admin_config_rw?
+          !!self["admin_config_rw"]
+        end
+
+        ##
+        # Whether the jobs admin API is advertised. Hermes v0.23 reports
+        # `false` here even though the jobs API (`/api/jobs`) works with the
+        # API key, so this flag does not gate {Client#jobs}.
+        # @return [boolean]
+        #
+        def jobs_admin?
+          !!self["jobs_admin"]
+        end
+
+        ##
+        # Whether the memory write API is supported.
+        # @return [boolean]
+        #
+        def memory_write_api?
+          !!self["memory_write_api"]
+        end
+
+        ##
+        # Whether the skills API is supported.
+        # @return [boolean]
+        #
+        def skills_api?
+          !!self["skills_api"]
+        end
+
+        ##
+        # Whether the audio API is supported.
+        # @return [boolean]
+        #
+        def audio_api?
+          !!self["audio_api"]
+        end
+
+        ##
+        # Whether realtime voice is supported.
+        # @return [boolean]
+        #
+        def realtime_voice?
+          !!self["realtime_voice"]
         end
 
         ##
