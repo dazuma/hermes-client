@@ -380,8 +380,8 @@ describe "health" do
   integration_port = ENV["HERMES_CLIENT_INTEGRATION_PORT"]
 
   if integration_port
-    let(:client) do
-      ::HermesAgent::Client.new(base_url: "http://localhost:#{integration_port}")
+    let(:keyless_client) do
+      ::HermesAgent::Client.new(base_url: "http://localhost:#{integration_port}", api_key: nil)
     end
 
     let(:authenticated_client) do
@@ -390,13 +390,13 @@ describe "health" do
     end
 
     it "reports an ok status from the live gateway without an API key" do
-      health = client.health.check
+      health = keyless_client.health.check
       assert_equal("ok", health.status)
       refute_nil(health.version)
     end
 
     it "exposes the raw payload via to_h" do
-      health = client.health.check
+      health = keyless_client.health.check
       assert_equal("ok", health.to_h["status"])
     end
 
@@ -416,7 +416,7 @@ describe "health" do
 
     it "rejects a detailed health check without an API key" do
       assert_raises(::HermesAgent::Client::AuthenticationError) do
-        client.health.detailed
+        keyless_client.health.detailed
       end
     end
   end
