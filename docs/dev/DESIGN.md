@@ -526,6 +526,13 @@ exposed as a reader — the field is a structurally-always-empty `[]` (as are th
 `logprobs: []` arrays in chat/Responses output). Wire shapes:
 [`hermes-api-server.md`](hermes-api-server.md) → Discovery.
 
+`Features` has a strict (`!!`) `?` reader for every boolean flag, including flags
+for resource groups this client does not wrap (sessions, skills, audio, …).
+`features.runs_idempotency` is an object, not a flag, so it is wrapped in a
+**`RunsIdempotency`** sub-entity (strict `supported?` and `durable?`, plus
+`retention_seconds`). Jobs are still not advertised: `features.jobs_admin?` is
+`false` even though `client.jobs` works with the API key.
+
 ### `client.health` — health (root paths, no `/v1`)
 
 ```ruby
@@ -533,13 +540,36 @@ client.health.check     # GET /health           => Health  (#status == "ok")
 client.health.detailed  # GET /health/detailed   => HealthDetails
 ```
 
+`/health` needs no API key; **`/health/detailed` requires it** (a keyless
+client gets `AuthenticationError`). `Health` reads `status`, `platform`, and
+`version`.
+
 `HealthDetails` is an **independent `Entity`** (not a `Health` subclass) with a
-reader for every field of the detailed body (`status`, `platform`,
-`gateway_state`, `platforms`, `active_agents`, `exit_reason`, `updated_at`,
-`pid`). Its `platforms` reader returns a `Hash` keyed by platform name whose
-values are **`PlatformStatus`** sub-entities (`state`, `error_code`,
-`error_message`, `updated_at`) rather than raw hashes. Wire shapes:
-[`hermes-api-server.md`](hermes-api-server.md) → Health.
+reader for every field of the detailed body: `status`, `platform`, `version`,
+`gateway_state`, `active_agents`, `exit_reason`, `updated_at`, `pid`,
+`last_heartbeat`, the nilable gateway state flags `gateway_busy?` and
+`gateway_drainable?`, and these wrapped objects:
+
+- `readiness` → **`HealthReadiness`** (`status`, `checks`). `checks` is a `Hash`
+  keyed by check name whose values are **`HealthCheck`** sub-entities. One
+  class serves every check (the way `JobSchedule` handles its union): `status`
+  plus every observed per-check field, `nil` when that check doesn't carry it
+  (`used_percent`/`free_bytes` from `disk`;
+  `state`/`connected_platforms`/`platforms` from `gateway`;
+  `active_api_runs`/`process_completions`/`active_delegations` from
+  `background_queues`).
+- `platforms` → a `Hash` keyed by platform name whose values are
+  **`PlatformStatus`** sub-entities (`state`, `error_code`, `error_message`,
+  `updated_at`, `writer_pid`, `writer_start_time`, nilable `needs_attention?`,
+  `retrying_since`, `listener_base`, `metrics`).
+- `api_server` and `PlatformStatus#metrics` → **`ApiServerMetrics`** (`host`,
+  `port`, `active_runs`, `stored_runs`, `last_request_at`, `last_heartbeat`,
+  `metrics_today`).
+- `metrics_today` (top level and on `ApiServerMetrics`) →
+  **`HealthDailyMetrics`** (`day`, `requests`, `messages`, `tokens`,
+  `latency_p95_ms`).
+
+Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
 
 ## Internal layering
 
