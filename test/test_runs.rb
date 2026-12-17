@@ -176,9 +176,25 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("hello", transport.requested_body[:input])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hello")
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(
+      input: "hello", model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
+  end
+
+  it "declares model, provider, and model_options keywords on #create" do
+    params = ::HermesAgent::Client::Resources::Runs.instance_method(:create).parameters
+    [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
   end
 
   it "omits the optional fields when not given" do

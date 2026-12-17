@@ -70,13 +70,20 @@ module HermesAgent
       #
       # @param input [String, Array<Hash>] The turn's input (see
       #     {Resources::Responses#create}).
+      # @param model [String, nil] A model to use for this turn (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param provider [String, nil] A provider to use for this turn (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param model_options [Hash, nil] Per-turn model options (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @return [Entities::Response] The response. Its id becomes
       #     {#last_response_id}.
       # @raise [APIError] If the server returns a non-2xx response.
       #
-      def create(input:, **extra)
-        response = @responses.create(input: input, **chaining, **extra)
+      def create(input:, model: nil, provider: nil, model_options: nil, **extra)
+        response = @responses.create(input: input, **chaining, model: model, provider: provider,
+                                     model_options: model_options, **extra)
         capture(response)
         response
       end
@@ -91,15 +98,22 @@ module HermesAgent
       # consumption), so a subsequent turn chains onto it.
       #
       # @param input [String, Array<Hash>] The turn's input.
+      # @param model [String, nil] A model to use for this turn (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param provider [String, nil] A provider to use for this turn (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param model_options [Hash, nil] Per-turn model options (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
       # @return [Entities::Response, Stream] The assembled response when a block
       #     is given, otherwise the {Stream}.
       # @raise [APIError] If the server returns a non-2xx response.
       #
-      def stream_create(input:, **extra, &)
+      def stream_create(input:, model: nil, provider: nil, model_options: nil, **extra, &)
         @responses.stream_response(
-          on_result: method(:capture), input: input, **chaining, **extra, &
+          on_result: method(:capture), input: input, **chaining, model: model, provider: provider,
+          model_options: model_options, **extra, &
         )
       end
 

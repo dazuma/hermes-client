@@ -33,14 +33,18 @@ module HermesAgent
         ##
         # Create a chat completion.
         #
-        # No `model` is sent: the model is configured server-side and the
-        # server ignores a client-supplied one. (A caller who really wants to
-        # send fields we have not modeled — including `model` — can pass them
-        # through `extra`.)
-        #
         # @param messages [Array<Hash>] The OpenAI-style message array. Each
         #     message is a hash such as `{role: "user", content: "…"}`;
         #     content may include `image_url` parts for inline images.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this turn. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
+        #     turn. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
         # @param session_id [String, nil] A session id to continue, sent as the
         #     `X-Hermes-Session-ID` request header. When omitted, the server
         #     generates a fresh one (returned on {Entities::SessionHeaders#session_id}).
@@ -65,8 +69,10 @@ module HermesAgent
         #     session headers returned by the server.
         # @raise [APIError] If the server returns a non-2xx response.
         #
-        def create(messages:, session_id: nil, session_key: nil, idempotency_key: nil, **extra)
-          body = {messages: messages, **extra}
+        def create(messages:, model: nil, provider: nil, model_options: nil,
+                   session_id: nil, session_key: nil, idempotency_key: nil, **extra)
+          body = {messages: messages, model: model, provider: provider, model_options: model_options}
+                 .compact.merge(extra)
           headers = session_request_headers(session_id, session_key)
           headers["Idempotency-Key"] = idempotency_key if idempotency_key
           result = @transport.post("/v1/chat/completions", body, headers: headers)
@@ -89,6 +95,12 @@ module HermesAgent
         #
         # @param messages [Array<Hash>] The OpenAI-style message array (see
         #     {#create}).
+        # @param model [String, nil] A model to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param provider [String, nil] A provider to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options (see
+        #     {#create}). Omitted from the request when `nil`.
         # @param session_id [String, nil] A session id to continue, sent as the
         #     `X-Hermes-Session-ID` request header (see {#create}).
         # @param session_key [String, nil] A session key, sent as the
@@ -102,8 +114,10 @@ module HermesAgent
         #     otherwise the {Stream}.
         # @raise [APIError] If the server returns a non-2xx response.
         #
-        def stream_create(messages:, session_id: nil, session_key: nil, **extra, &block)
-          body = {messages: messages, stream: true, **extra}
+        def stream_create(messages:, model: nil, provider: nil, model_options: nil,
+                          session_id: nil, session_key: nil, **extra, &block)
+          body = {messages: messages, model: model, provider: provider, model_options: model_options}
+                 .compact.merge(stream: true, **extra)
           result = @transport.stream_post("/v1/chat/completions", body,
                                           headers: session_request_headers(session_id, session_key))
           session = Util.session_headers(result.headers)

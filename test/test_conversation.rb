@@ -100,6 +100,33 @@ describe ::HermesAgent::Client::Conversation do
       convo.create(input: "hi", temperature: 0.2)
       assert_in_delta(0.2, transport.bodies[0][:temperature])
     end
+
+    it "forwards model, provider, and model_options to the body" do
+      transport = RecordingTransport.new(["resp_1"])
+      convo = ::HermesAgent::Client::Conversation.new(
+        ::HermesAgent::Client::Resources::Responses.new(transport)
+      )
+      convo.create(input: "hi", model: "fast", provider: "openrouter", model_options: {fast: true})
+      assert_equal("fast", transport.bodies[0][:model])
+      assert_equal("openrouter", transport.bodies[0][:provider])
+      assert_equal({fast: true}, transport.bodies[0][:model_options])
+    end
+
+    it "omits model, provider, and model_options when not given" do
+      transport = RecordingTransport.new(["resp_1"])
+      convo = ::HermesAgent::Client::Conversation.new(
+        ::HermesAgent::Client::Resources::Responses.new(transport)
+      )
+      convo.create(input: "hi")
+      [:model, :provider, :model_options].each { |kw| refute(transport.bodies[0].key?(kw)) }
+    end
+
+    it "declares model, provider, and model_options keywords on #create and #stream_create" do
+      [:create, :stream_create].each do |name|
+        params = ::HermesAgent::Client::Conversation.instance_method(name).parameters
+        [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
+      end
+    end
   end
 
   describe "named mode" do

@@ -391,9 +391,20 @@ describe ::HermesAgent::Client::Resources::Responses do
     assert_equal("hello", transport.requested_body[:input])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hello")
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(
+      input: "hello", model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
   end
 
   it "omits previous_response_id and conversation when not given" do
@@ -490,6 +501,29 @@ describe "Resources::Responses#stream_create" do
     assert_equal("/v1/responses", transport.requested_path)
     assert_equal("hi", transport.requested_body[:input])
     assert_equal(true, transport.requested_body[:stream])
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(
+      input: "hi", model: "fast", provider: "openrouter", model_options: {fast: true}
+    ).result
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({fast: true}, transport.requested_body[:model_options])
+  end
+
+  it "omits model, provider, and model_options when not given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi").result
+    refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "declares model, provider, and model_options keywords on the create methods" do
+    [:create, :stream_create, :stream_response].each do |name|
+      params = ::HermesAgent::Client::Resources::Responses.instance_method(name).parameters
+      [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
+    end
   end
 
   it "sends previous_response_id and conversation when chaining" do

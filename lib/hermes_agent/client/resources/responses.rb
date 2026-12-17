@@ -32,11 +32,6 @@ module HermesAgent
         ##
         # Create a response.
         #
-        # No `model` is sent: the model is configured server-side and the
-        # server ignores a client-supplied one. (A caller who really wants to
-        # send fields we have not modeled — including `model` — can pass them
-        # through `extra`.)
-        #
         # @param input [String, Array<Hash>] The input: a plain string, or an
         #     array of input items (which may include `input_image` parts for
         #     inline images).
@@ -44,6 +39,15 @@ module HermesAgent
         #     to chain this turn onto. Omitted from the request when `nil`.
         # @param conversation [String, nil] A stable conversation name to chain
         #     this turn onto. Omitted from the request when `nil`.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this turn. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
+        #     turn. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
         # @param idempotency_key [String, nil] An idempotency key, sent as the
         #     `Idempotency-Key` request header. The server caches the result for
         #     ~5 minutes and replays it for a repeat call carrying the same key
@@ -68,8 +72,10 @@ module HermesAgent
         #     accept a session on the request).
         # @raise [APIError] If the server returns a non-2xx response.
         #
-        def create(input:, previous_response_id: nil, conversation: nil, idempotency_key: nil, **extra)
-          body = build_body(input, previous_response_id, conversation, extra)
+        def create(input:, previous_response_id: nil, conversation: nil,
+                   model: nil, provider: nil, model_options: nil, idempotency_key: nil, **extra)
+          body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
+                            model: model, provider: provider, model_options: model_options, extra: extra)
           headers = idempotency_key ? {"Idempotency-Key" => idempotency_key} : nil
           result = @transport.post("/v1/responses", body, headers: headers)
           Entities::Response.new(result.body, **Util.session_headers(result.headers))
@@ -90,6 +96,12 @@ module HermesAgent
         #     to chain onto. Omitted from the request when `nil`.
         # @param conversation [String, nil] A stable conversation name to chain
         #     onto. Omitted from the request when `nil`.
+        # @param model [String, nil] A model to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param provider [String, nil] A provider to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options (see
+        #     {#create}). Omitted from the request when `nil`.
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
@@ -97,9 +109,11 @@ module HermesAgent
         #     block is given, otherwise the {Stream}.
         # @raise [APIError] If the server returns a non-2xx response.
         #
-        def stream_create(input:, previous_response_id: nil, conversation: nil, **extra, &)
+        def stream_create(input:, previous_response_id: nil, conversation: nil,
+                          model: nil, provider: nil, model_options: nil, **extra, &)
           stream_response(on_result: nil, input: input, previous_response_id: previous_response_id,
-                          conversation: conversation, **extra, &)
+                          conversation: conversation, model: model, provider: provider,
+                          model_options: model_options, **extra, &)
         end
 
         ##
@@ -120,13 +134,20 @@ module HermesAgent
         #     chain onto. Omitted from the request when nil.
         # @param conversation [String, nil] A conversation name to chain onto.
         #     Omitted from the request when nil.
+        # @param model [String, nil] The model (see {#create}). Omitted when nil.
+        # @param provider [String, nil] The provider (see {#create}). Omitted
+        #     when nil.
+        # @param model_options [Hash, nil] The model options (see {#create}).
+        #     Omitted when nil.
         # @param extra [Hash] Additional request-body fields.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         #
-        def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil, **extra, &block)
-          body = build_body(input, previous_response_id, conversation, extra)
+        def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil,
+                            model: nil, provider: nil, model_options: nil, **extra, &block)
+          body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
+                            model: model, provider: provider, model_options: model_options, extra: extra)
           body[:stream] = true
           result = @transport.stream_post("/v1/responses", body)
           session = Util.session_headers(result.headers)
@@ -189,19 +210,27 @@ module HermesAgent
         private
 
         ##
-        # Build the request body, including chaining fields only when present.
+        # Build the request body, including each optional field only when it
+        # is non-nil. `extra` is merged in as-is.
         #
         # @param input [String, Array<Hash>] The input.
         # @param previous_response_id [String, nil] The prior response id.
         # @param conversation [String, nil] The conversation name.
+        # @param model [String, nil] The model.
+        # @param provider [String, nil] The provider.
+        # @param model_options [Hash, nil] The model options.
         # @param extra [Hash] Additional body fields.
         # @return [Hash] The request body.
         #
-        def build_body(input, previous_response_id, conversation, extra)
-          body = {input: input, **extra}
-          body[:previous_response_id] = previous_response_id if previous_response_id
-          body[:conversation] = conversation if conversation
-          body
+        def build_body(input:, previous_response_id:, conversation:, model:, provider:, model_options:, extra:)
+          {
+            input: input,
+            previous_response_id: previous_response_id,
+            conversation: conversation,
+            model: model,
+            provider: provider,
+            model_options: model_options,
+          }.compact.merge(extra)
         end
       end
     end

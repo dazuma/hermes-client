@@ -342,9 +342,20 @@ describe ::HermesAgent::Client::Resources::Chat do
     assert_equal(messages, transport.requested_body[:messages])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Chat.new(transport).create(messages: messages)
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).create(
+      messages: messages, model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
   end
 
   it "merges extra keyword arguments into the body" do
@@ -398,6 +409,29 @@ describe "Resources::Chat#stream_create" do
     assert_equal("/v1/chat/completions", transport.requested_path)
     assert_equal(messages, transport.requested_body[:messages])
     assert_equal(true, transport.requested_body[:stream])
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, model: "fast", provider: "openrouter", model_options: {fast: true}
+    ).result
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({fast: true}, transport.requested_body[:model_options])
+  end
+
+  it "omits model, provider, and model_options when not given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "declares model, provider, and model_options keywords on #create and #stream_create" do
+    [:create, :stream_create].each do |name|
+      params = ::HermesAgent::Client::Resources::Chat.instance_method(name).parameters
+      [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
+    end
   end
 
   it "yields ChatCompletionChunk events and returns the assembled ChatCompletion (block form)" do

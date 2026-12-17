@@ -36,10 +36,6 @@ module HermesAgent
         # carries only its `run_id` and an initial `status` of `"started"`. Poll
         # {#get} with that id to follow the run to a terminal status.
         #
-        # No `model` is sent: the model is configured server-side. (A caller who
-        # really wants to send fields we have not modeled — including `model` —
-        # can pass them through `extra`.)
-        #
         # @param input [String] The user prompt (required).
         # @param instructions [String, nil] A system directive layered over the
         #     agent prompt. Omitted from the request when `nil`.
@@ -51,17 +47,32 @@ module HermesAgent
         #     run. Omitted from the request when `nil`.
         # @param session_id [String, nil] A correlation label, stored and echoed
         #     back on the poll. Omitted from the request when `nil`.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this run. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
+        #     run. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-run model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
         # @raise [APIError] If the server returns a non-2xx response.
         #
         def create(input:, instructions: nil, conversation_history: nil,
-                   previous_response_id: nil, session_id: nil, **extra)
-          body = {input: input, **extra}
-          body[:instructions] = instructions if instructions
-          body[:conversation_history] = conversation_history if conversation_history
-          body[:previous_response_id] = previous_response_id if previous_response_id
-          body[:session_id] = session_id if session_id
+                   previous_response_id: nil, session_id: nil,
+                   model: nil, provider: nil, model_options: nil, **extra)
+          body = {
+            input: input,
+            instructions: instructions,
+            conversation_history: conversation_history,
+            previous_response_id: previous_response_id,
+            session_id: session_id,
+            model: model,
+            provider: provider,
+            model_options: model_options,
+          }.compact.merge(extra)
           Entities::Run.new(@transport.post("/v1/runs", body).body)
         end
 
