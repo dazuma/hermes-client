@@ -76,14 +76,17 @@ module HermesAgent
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param model_options [Hash, nil] Per-turn model options (see
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param session_key [String, nil] A session key, sent as the
+      #     `X-Hermes-Session-Key` request header (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @return [Entities::Response] The response. Its id becomes
       #     {#last_response_id}.
       # @raise [APIError] If the server returns a non-2xx response.
       #
-      def create(input:, model: nil, provider: nil, model_options: nil, **extra)
+      def create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, **extra)
         response = @responses.create(input: input, **chaining, model: model, provider: provider,
-                                     model_options: model_options, **extra)
+                                     model_options: model_options, session_key: session_key, **extra)
         capture(response)
         response
       end
@@ -104,16 +107,19 @@ module HermesAgent
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param model_options [Hash, nil] Per-turn model options (see
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param session_key [String, nil] A session key, sent as the
+      #     `X-Hermes-Session-Key` request header (see
+      #     {Resources::Responses#create}). Omitted from the request when `nil`.
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
       # @return [Entities::Response, Stream] The assembled response when a block
       #     is given, otherwise the {Stream}.
       # @raise [APIError] If the server returns a non-2xx response.
       #
-      def stream_create(input:, model: nil, provider: nil, model_options: nil, **extra, &)
+      def stream_create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &)
         @responses.stream_response(
           on_result: method(:capture), input: input, **chaining, model: model, provider: provider,
-          model_options: model_options, **extra, &
+          model_options: model_options, session_key: session_key, **extra, &
         )
       end
 

@@ -48,6 +48,10 @@ module HermesAgent
         # @param model_options [Hash, nil] Per-turn model options, passed through
         #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
         #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header. It selects (or binds) the
+        #     conversation's session and scopes the agent's long-term memory.
+        #     Omitted from the request when `nil`.
         # @param idempotency_key [String, nil] An idempotency key, sent as the
         #     `Idempotency-Key` request header. The server caches the result for
         #     ~5 minutes and replays it for a repeat call carrying the same key
@@ -68,15 +72,15 @@ module HermesAgent
         #     body as-is.
         # @return [Entities::Response] The response. Its
         #     {Entities::SessionHeaders#session_id} carries the server-generated
-        #     session id from the response headers (this endpoint does not
-        #     accept a session on the request).
+        #     session id from the response headers, and
+        #     {Entities::SessionHeaders#session_key} the echoed session key.
         # @raise [APIError] If the server returns a non-2xx response.
         #
         def create(input:, previous_response_id: nil, conversation: nil,
-                   model: nil, provider: nil, model_options: nil, idempotency_key: nil, **extra)
+                   model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)
           body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
                             model: model, provider: provider, model_options: model_options, extra: extra)
-          headers = idempotency_key ? {"Idempotency-Key" => idempotency_key} : nil
+          headers = Util.request_headers(session_key: session_key, idempotency_key: idempotency_key)
           result = @transport.post("/v1/responses", body, headers: headers)
           Entities::Response.new(result.body, **Util.session_headers(result.headers))
         end
@@ -102,6 +106,9 @@ module HermesAgent
         #     {#create}). Omitted from the request when `nil`.
         # @param model_options [Hash, nil] Per-turn model options (see
         #     {#create}). Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header (see {#create}). Omitted
+        #     from the request when `nil`.
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
@@ -110,10 +117,10 @@ module HermesAgent
         # @raise [APIError] If the server returns a non-2xx response.
         #
         def stream_create(input:, previous_response_id: nil, conversation: nil,
-                          model: nil, provider: nil, model_options: nil, **extra, &)
+                          model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &)
           stream_response(on_result: nil, input: input, previous_response_id: previous_response_id,
                           conversation: conversation, model: model, provider: provider,
-                          model_options: model_options, **extra, &)
+                          model_options: model_options, session_key: session_key, **extra, &)
         end
 
         ##
@@ -139,17 +146,20 @@ module HermesAgent
         #     when nil.
         # @param model_options [Hash, nil] The model options (see {#create}).
         #     Omitted when nil.
+        # @param session_key [String, nil] Sent as the `X-Hermes-Session-Key`
+        #     request header (see {#create}). Omitted when nil.
         # @param extra [Hash] Additional request-body fields.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         #
         def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil,
-                            model: nil, provider: nil, model_options: nil, **extra, &block)
+                            model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &block)
           body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
                             model: model, provider: provider, model_options: model_options, extra: extra)
           body[:stream] = true
-          result = @transport.stream_post("/v1/responses", body)
+          result = @transport.stream_post("/v1/responses", body,
+                                          headers: Util.request_headers(session_key: session_key))
           session = Util.session_headers(result.headers)
           stream = Stream.new(result.body, event_class: Entities::ResponseStreamEvent) do |events|
             response = Entities::Response.from_events(events, **session)

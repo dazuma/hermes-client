@@ -226,6 +226,17 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("sess-1", transport.requested_body[:session_id])
   end
 
+  it "sends session_key as an X-Hermes-Session-Key request header, not in the body" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi", session_key: "skey-1")
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+    refute(transport.requested_body.key?(:session_key))
+  end
+
+  it "sends no request headers when neither session_key nor idempotency_key is given" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi")
+    assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
+  end
+
   it "merges extra keyword arguments into the body" do
     ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi", temperature: 0.2)
     assert_in_delta(0.2, transport.requested_body[:temperature])

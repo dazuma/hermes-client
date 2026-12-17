@@ -454,9 +454,21 @@ describe ::HermesAgent::Client::Resources::Responses do
     assert_nil(response.session_key)
   end
 
-  it "does not send session request headers (responses ignores them)" do
+  it "sends no request headers when neither session_key nor idempotency_key is given" do
     ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hi")
     assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
+  end
+
+  it "sends session_key as an X-Hermes-Session-Key request header" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hi", session_key: "skey-1")
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+  end
+
+  it "sends the session key alongside the idempotency key" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    )
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
   end
 
   it "leaves session readers nil on a retrieved response (GET returns no session headers)" do
@@ -517,6 +529,16 @@ describe "Resources::Responses#stream_create" do
     refute(transport.requested_body.key?(:model))
     refute(transport.requested_body.key?(:provider))
     refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends session_key as an X-Hermes-Session-Key request header" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi", session_key: "skey-1").result
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+  end
+
+  it "sends no session key header when session_key is not given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi").result
+    assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
   end
 
   it "declares model, provider, and model_options keywords on the create methods" do

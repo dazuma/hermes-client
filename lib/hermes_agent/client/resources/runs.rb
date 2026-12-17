@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "hermes_agent/client/entities/run"
+require "hermes_agent/client/util"
 
 module HermesAgent
   class Client
@@ -56,13 +57,17 @@ module HermesAgent
         # @param model_options [Hash, nil] Per-run model options, passed through
         #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
         #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header. When no `session_id` is
+        #     given (and no chained response supplies one), it selects that
+        #     conversation's session. Omitted from the request when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
         # @raise [APIError] If the server returns a non-2xx response.
         #
         def create(input:, instructions: nil, conversation_history: nil,
                    previous_response_id: nil, session_id: nil,
-                   model: nil, provider: nil, model_options: nil, **extra)
+                   model: nil, provider: nil, model_options: nil, session_key: nil, **extra)
           body = {
             input: input,
             instructions: instructions,
@@ -73,7 +78,8 @@ module HermesAgent
             provider: provider,
             model_options: model_options,
           }.compact.merge(extra)
-          Entities::Run.new(@transport.post("/v1/runs", body).body)
+          headers = Util.request_headers(session_key: session_key)
+          Entities::Run.new(@transport.post("/v1/runs", body, headers: headers).body)
         end
 
         ##

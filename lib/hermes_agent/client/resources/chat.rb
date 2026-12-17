@@ -73,8 +73,8 @@ module HermesAgent
                    session_id: nil, session_key: nil, idempotency_key: nil, **extra)
           body = {messages: messages, model: model, provider: provider, model_options: model_options}
                  .compact.merge(extra)
-          headers = session_request_headers(session_id, session_key)
-          headers["Idempotency-Key"] = idempotency_key if idempotency_key
+          headers = Util.request_headers(session_id: session_id, session_key: session_key,
+                                         idempotency_key: idempotency_key)
           result = @transport.post("/v1/chat/completions", body, headers: headers)
           Entities::ChatCompletion.new(result.body, **Util.session_headers(result.headers))
         end
@@ -118,8 +118,8 @@ module HermesAgent
                           session_id: nil, session_key: nil, **extra, &block)
           body = {messages: messages, model: model, provider: provider, model_options: model_options}
                  .compact.merge(stream: true, **extra)
-          result = @transport.stream_post("/v1/chat/completions", body,
-                                          headers: session_request_headers(session_id, session_key))
+          headers = Util.request_headers(session_id: session_id, session_key: session_key)
+          result = @transport.stream_post("/v1/chat/completions", body, headers: headers)
           session = Util.session_headers(result.headers)
           event_class = lambda do |name|
             name == TOOL_PROGRESS_EVENT ? Entities::ChatToolProgress : Entities::ChatCompletionChunk
@@ -131,23 +131,6 @@ module HermesAgent
 
           stream.each(&block)
           stream.result
-        end
-
-        private
-
-        ##
-        # Build the session-continuity request headers, omitting either header
-        # the caller did not supply. Returns an empty hash when neither is set.
-        #
-        # @param session_id [String, nil] The session id, if any.
-        # @param session_key [String, nil] The session key, if any.
-        # @return [Hash{String=>String}]
-        #
-        def session_request_headers(session_id, session_key)
-          headers = {}
-          headers["X-Hermes-Session-ID"] = session_id if session_id
-          headers["X-Hermes-Session-Key"] = session_key if session_key
-          headers
         end
       end
     end
