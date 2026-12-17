@@ -25,8 +25,12 @@ describe ::HermesAgent::Client::Transport do
       '"type":"gateway_auth_error","code":"gateway_auth_failed"}}'
   end
 
-  def transport(**)
-    ::HermesAgent::Client::Transport.new(::HermesAgent::Client::Configuration.new(**))
+  # The delays the transport asked to sleep for. Every transport built by the
+  # helper records into this instead of sleeping, so no test sleeps for real.
+  let(:sleeps) { [] }
+
+  def transport(sleeper: ->(seconds) { sleeps << seconds }, **)
+    ::HermesAgent::Client::Transport.new(::HermesAgent::Client::Configuration.new(**), sleeper: sleeper)
   end
 
   it "parses a JSON response body" do
@@ -186,7 +190,7 @@ describe ::HermesAgent::Client::Transport do
   # whose body yields the given chunks and then, if raise_error is given,
   # raises it mid-iteration (simulating a socket/timeout failure that occurs
   # only once the live body is being read, after the request has returned).
-  def streaming_transport(chunks, raise_error: nil)
+  def streaming_transport(chunks, raise_error: nil, requests: [])
     body = Object.new
     body.define_singleton_method(:each) do |&blk|
       chunks.each { |chunk| blk.call(chunk) }
@@ -199,7 +203,10 @@ describe ::HermesAgent::Client::Transport do
     response.define_singleton_method(:body) { body }
     response.define_singleton_method(:headers) { {} }
     http_session = Object.new
-    http_session.define_singleton_method(:post) { |*_args, **_kwargs| response }
+    http_session.define_singleton_method(:post) do |*args, **_kwargs|
+      requests << args
+      response
+    end
     result = transport(base_url: "https://example.test")
     result.define_singleton_method(:stream_client) { http_session }
     result
@@ -443,5 +450,225 @@ describe ::HermesAgent::Client::Transport do
     enum = transport(base_url: "https://example.test").send(:map_stream_errors, body)
     assert_equal("a", enum.first) # Enumerable#first stops iterating after one chunk
     assert(connection.closed?, "expected the abandoned stream connection to be closed")
+  end
+
+  describe "automatic retry" do
+    let(:base) { "https://example.test" }
+    let(:url) { "#{base}/health" }
+    let(:post_url) { "#{base}/v1/responses" }
+
+    it "retries a 503 and returns the eventual 200 body, sleeping for Retry-After" do
+      stub_request(:get, url)
+        .to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"}).then
+        .to_return(status: 200, body: %({"status":"ok"}))
+      assert_equal({"status" => "ok"}, transport(base_url: base).get("/health"))
+      assert_requested(:get, url, times: 2)
+      assert_equal([1.0], sleeps)
+    end
+
+    it "retries a 429 with Retry-After on a keyless POST" do
+      stub_request(:post, post_url)
+        .to_return(status: 429, body: "{}", headers: {"Retry-After" => "1"}).then
+        .to_return(status: 200, body: %({"id":"resp_1"}))
+      result = transport(base_url: base).post("/v1/responses", {input: "hi"})
+      assert_equal({"id" => "resp_1"}, result.body)
+      assert_requested(:post, post_url, times: 2)
+      assert_equal([1.0], sleeps)
+    end
+
+    it "raises the last error unchanged once the retries run out" do
+      stub_request(:get, url).to_return(status: 503, body: "draining", headers: {"Retry-After" => "1"})
+      error = assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: 2).get("/health")
+      end
+      assert_equal(503, error.status)
+      assert_equal("draining", error.body)
+      assert_equal("1", error.headers["retry-after"])
+      assert_requested(:get, url, times: 3)
+      assert_equal([1.0, 1.0], sleeps)
+    end
+
+    it "never retries a response carrying x-should-retry: false" do
+      stub_request(:get, url)
+        .to_return(status: 503, body: "{}", headers: {"X-Should-Retry" => "false", "Retry-After" => "1"})
+      assert_raises(::HermesAgent::Client::ServerError) { transport(base_url: base).get("/health") }
+      assert_requested(:get, url, times: 1)
+      assert_empty(sleeps)
+    end
+
+    it "raises at once when Retry-After exceeds the 60 second cap" do
+      stub_request(:get, url).to_return(status: 503, body: "{}", headers: {"Retry-After" => "120"})
+      assert_raises(::HermesAgent::Client::ServerError) { transport(base_url: base).get("/health") }
+      assert_requested(:get, url, times: 1)
+      assert_empty(sleeps)
+    end
+
+    it "honors a Retry-After of exactly 60 seconds" do
+      stub_request(:get, url)
+        .to_return(status: 503, body: "{}", headers: {"Retry-After" => "60"}).then
+        .to_return(status: 200, body: "{}")
+      transport(base_url: base).get("/health")
+      assert_equal([60.0], sleeps)
+    end
+
+    [500, 502, 400, 404, 409].each do |status|
+      it "never retries a #{status}" do
+        stub_request(:get, url).to_return(status: status, body: "{}")
+        assert_raises(::HermesAgent::Client::APIError) { transport(base_url: base).get("/health") }
+        assert_requested(:get, url, times: 1)
+        assert_empty(sleeps)
+      end
+    end
+
+    it "never retries a malformed success body" do
+      stub_request(:get, url).to_return(status: 200, body: "not json{")
+      assert_raises(::HermesAgent::Client::MalformedResponseError) { transport(base_url: base).get("/health") }
+      assert_requested(:get, url, times: 1)
+    end
+
+    it "retries a connection error on a GET" do
+      stub_request(:get, url).to_raise(::HTTP::ConnectionError).then.to_return(status: 200, body: "{}")
+      assert_equal({}, transport(base_url: base).get("/health"))
+      assert_requested(:get, url, times: 2)
+      assert_equal(1, sleeps.size)
+    end
+
+    it "retries a timeout on a GET" do
+      stub_request(:get, url).to_timeout.then.to_return(status: 200, body: "{}")
+      assert_equal({}, transport(base_url: base).get("/health"))
+      assert_requested(:get, url, times: 2)
+    end
+
+    it "retries a connection error on a DELETE" do
+      stub_request(:delete, "#{base}/v1/responses/r").to_raise(::HTTP::ConnectionError).then
+                                                     .to_return(status: 200, body: "{}")
+      assert_equal({}, transport(base_url: base).delete("/v1/responses/r"))
+    end
+
+    it "retries a connection error on a PATCH" do
+      stub_request(:patch, "#{base}/api/jobs/j").to_raise(::HTTP::ConnectionError).then
+                                                .to_return(status: 200, body: "{}")
+      assert_equal({}, transport(base_url: base).patch("/api/jobs/j", {name: "x"}))
+    end
+
+    it "does not retry a connection error on a keyless POST" do
+      stub_request(:post, post_url).to_raise(::HTTP::ConnectionError)
+      assert_raises(::HermesAgent::Client::ConnectionError) do
+        transport(base_url: base).post("/v1/responses", {input: "hi"})
+      end
+      assert_requested(:post, post_url, times: 1)
+      assert_empty(sleeps)
+    end
+
+    it "does not retry a timeout on a keyless POST" do
+      stub_request(:post, post_url).to_timeout
+      assert_raises(::HermesAgent::Client::TimeoutError) do
+        transport(base_url: base).post("/v1/responses", {input: "hi"})
+      end
+      assert_requested(:post, post_url, times: 1)
+    end
+
+    it "retries a connection error on a POST carrying an Idempotency-Key" do
+      stub_request(:post, post_url).to_raise(::HTTP::ConnectionError).then
+                                   .to_return(status: 200, body: %({"id":"resp_1"}))
+      result = transport(base_url: base).post("/v1/responses", {input: "hi"},
+                                              headers: {"Idempotency-Key" => "k1"})
+      assert_equal({"id" => "resp_1"}, result.body)
+      assert_requested(:post, post_url, times: 2)
+    end
+
+    it "matches the Idempotency-Key header name case-insensitively" do
+      stub_request(:post, post_url).to_raise(::HTTP::ConnectionError).then.to_return(status: 200, body: "{}")
+      transport(base_url: base).post("/v1/responses", {}, headers: {"idempotency-key" => "k1"})
+      assert_requested(:post, post_url, times: 2)
+    end
+
+    it "backs off exponentially with jitter when there is no Retry-After" do
+      stub_request(:get, url).to_return(status: 503, body: "{}")
+      assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: 2).get("/health")
+      end
+      assert_equal(2, sleeps.size)
+      assert_includes(0.375..0.5, sleeps[0])
+      assert_includes(0.75..1.0, sleeps[1])
+    end
+
+    it "backs off when Retry-After is unparseable" do
+      stub_request(:get, url).to_return(status: 503, body: "{}", headers: {"Retry-After" => "soon"})
+      assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: 1).get("/health")
+      end
+      assert_includes(0.375..0.5, sleeps[0])
+    end
+
+    it "caps the backoff delay at 8 seconds" do
+      stub_request(:get, url).to_return(status: 503, body: "{}")
+      assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: 6).get("/health")
+      end
+      assert_equal(6, sleeps.size)
+      assert_includes(4.0..8.0, sleeps[4])
+      assert_includes(6.0..8.0, sleeps[5])
+    end
+
+    it "does not retry at all with max_retries: 0" do
+      stub_request(:get, url).to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"})
+      assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: 0).get("/health")
+      end
+      assert_requested(:get, url, times: 1)
+      assert_empty(sleeps)
+    end
+
+    it "retries a stream_post 503 and returns the stream" do
+      stub_request(:post, post_url)
+        .to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"}).then
+        .to_return(status: 200, body: "data: {}\n\n", headers: {"X-Hermes-Session-ID" => "sid-1"})
+      result = transport(base_url: base).stream_post("/v1/responses", {})
+      assert_equal("data: {}\n\n", result.body.to_a.join)
+      assert_equal("sid-1", result.headers["x-hermes-session-id"])
+      assert_requested(:post, post_url, times: 2)
+    end
+
+    it "retries a stream_get 503 and returns the stream" do
+      events_url = "#{base}/v1/runs/run_1/events"
+      stub_request(:get, events_url)
+        .to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"}).then
+        .to_return(status: 200, body: "data: {}\n\n")
+      assert_equal("data: {}\n\n", transport(base_url: base).stream_get("/v1/runs/run_1/events").to_a.join)
+      assert_requested(:get, events_url, times: 2)
+    end
+
+    it "retries a connection error before the status on a stream_get" do
+      events_url = "#{base}/v1/runs/run_1/events"
+      stub_request(:get, events_url).to_raise(::HTTP::ConnectionError).then
+                                    .to_return(status: 200, body: "data: {}\n\n")
+      assert_equal("data: {}\n\n", transport(base_url: base).stream_get("/v1/runs/run_1/events").to_a.join)
+    end
+
+    it "does not retry a connection error on a keyless stream_post" do
+      stub_request(:post, post_url).to_raise(::HTTP::ConnectionError)
+      assert_raises(::HermesAgent::Client::ConnectionError) do
+        transport(base_url: base).stream_post("/v1/responses", {})
+      end
+      assert_requested(:post, post_url, times: 1)
+    end
+
+    it "retries a connection error on a stream_post carrying an Idempotency-Key" do
+      stub_request(:post, post_url).to_raise(::HTTP::ConnectionError).then
+                                   .to_return(status: 200, body: "data: {}\n\n")
+      result = transport(base_url: base).stream_post("/v1/responses", {}, headers: {"Idempotency-Key" => "k1"})
+      assert_equal("data: {}\n\n", result.body.to_a.join)
+      assert_requested(:post, post_url, times: 2)
+    end
+
+    it "does not retry a failure while the stream body is being read" do
+      requests = []
+      tr = streaming_transport(["a"], raise_error: ::HTTP::ConnectionError.new("dropped"), requests: requests)
+      stream = tr.stream_post("/v1/responses", {}, headers: {"Idempotency-Key" => "k1"}).body
+      assert_raises(::HermesAgent::Client::ConnectionError) { stream.each { |_chunk| nil } }
+      assert_equal(1, requests.size)
+      assert_empty(sleeps)
+    end
   end
 end

@@ -34,6 +34,15 @@ module HermesAgent
     # `http` gem drain that response first, and an SSE body ends only when the
     # stream does.
     #
+    # Every request method runs inside one retry loop (`with_retries`), which
+    # repeats a failed attempt under the policy described at
+    # {Configuration#max_retries}: `429`/`503` for any request, a transport
+    # failure only for a request that is safe to repeat (a GET, DELETE or
+    # PATCH, or a POST carrying an `Idempotency-Key`). A stream is retried only
+    # until its response status arrives; each attempt opens its own
+    # connection. The delay between attempts goes through an injectable
+    # `sleeper:`.
+    #
     # Because the session is per-instance and holds live connection state, a
     # transport — like the {Client} that owns it — is **not thread-safe**;
     # multithreaded callers should use a separate client per thread.
@@ -57,12 +66,32 @@ module HermesAgent
       Result = ::Data.define(:body, :headers)
 
       ##
+      # The longest `Retry-After`, in seconds, the retry loop will wait out. A
+      # longer one is raised at once instead of retried.
+      MAX_RETRY_AFTER = 60
+
+      ##
+      # The first backoff delay, in seconds, when the server gave no
+      # `Retry-After`. It doubles on each further retry.
+      INITIAL_RETRY_DELAY = 0.5
+
+      ##
+      # The cap on a backoff delay, in seconds.
+      MAX_RETRY_DELAY = 8
+
+      private_constant :MAX_RETRY_AFTER, :INITIAL_RETRY_DELAY, :MAX_RETRY_DELAY
+
+      ##
       # Create a transport.
       #
       # @param config [Configuration] The connection settings to use.
+      # @param sleeper [#call] Called with a delay in seconds to wait between
+      #     retry attempts. Defaults to `Kernel.sleep`; tests inject one that
+      #     records the delays instead.
       #
-      def initialize(config)
+      def initialize(config, sleeper: ->(seconds) { ::Kernel.sleep(seconds) })
         @config = config
+        @sleeper = sleeper
       end
 
       ##
@@ -74,8 +103,10 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def get(path)
-        response = map_request_errors { session.get(url_for(path)) }
-        handle(response)
+        with_retries(:get) do
+          response = map_request_errors { session.get(url_for(path)) }
+          handle(response)
+        end
       end
 
       ##
@@ -91,8 +122,10 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def post(path, body, headers: nil)
-        response = map_request_errors { session.post(url_for(path), json: body, headers: headers) }
-        Result.new(body: handle(response), headers: normalize_headers(response.headers))
+        with_retries(:post, headers) do
+          response = map_request_errors { session.post(url_for(path), json: body, headers: headers) }
+          Result.new(body: handle(response), headers: normalize_headers(response.headers))
+        end
       end
 
       ##
@@ -109,8 +142,10 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def patch(path, body)
-        response = map_request_errors { session.patch(url_for(path), json: body) }
-        handle(response)
+        with_retries(:patch) do
+          response = map_request_errors { session.patch(url_for(path), json: body) }
+          handle(response)
+        end
       end
 
       ##
@@ -122,8 +157,10 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def delete(path)
-        response = map_request_errors { session.delete(url_for(path)) }
-        handle(response)
+        with_retries(:delete) do
+          response = map_request_errors { session.delete(url_for(path)) }
+          handle(response)
+        end
       end
 
       ##
@@ -143,10 +180,8 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def stream_post(path, body, headers: nil)
-        response = map_request_errors { stream_client.post(url_for(path), json: body, headers: headers) }
-        unless response.status.success?
-          raise APIError.from_response(status: response.code, body: response.body.to_s,
-                                       headers: normalize_headers(response.headers))
+        response = with_retries(:post, headers) do
+          check_stream_status(map_request_errors { stream_client.post(url_for(path), json: body, headers: headers) })
         end
         Result.new(body: map_stream_errors(response.body), headers: normalize_headers(response.headers))
       end
@@ -166,15 +201,117 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def stream_get(path)
-        response = map_request_errors { stream_client.get(url_for(path)) }
-        unless response.status.success?
-          raise APIError.from_response(status: response.code, body: response.body.to_s,
-                                       headers: normalize_headers(response.headers))
+        response = with_retries(:get) do
+          check_stream_status(map_request_errors { stream_client.get(url_for(path)) })
         end
         map_stream_errors(response.body)
       end
 
       private
+
+      ##
+      # Run one request attempt, repeating it under the automatic retry policy
+      # (see {Configuration#max_retries}) until it succeeds, fails in a way that
+      # is not retryable, or runs out of retries. The block is one whole
+      # attempt: it issues the request and checks the status, so a failed
+      # attempt arrives here as the mapped {APIError}, {ConnectionError} or
+      # {TimeoutError}. When the attempts stop, the last error is re-raised
+      # unchanged.
+      #
+      # For a stream, the block ends once the response status has been
+      # checked; the body is read later, outside this loop, so a failure
+      # mid-stream is never retried (mid-stream recovery belongs to the caller).
+      #
+      # @param verb [Symbol] The HTTP method (`:get`, `:post`, `:patch`,
+      #     `:delete`), which decides whether a transport failure is retryable.
+      # @param headers [Hash, nil] The extra request headers; an
+      #     `Idempotency-Key` among them makes a POST safe to repeat.
+      # @yield One request attempt.
+      # @return [Object] The value of the first successful attempt.
+      #
+      def with_retries(verb, headers = nil)
+        retries = 0
+        begin
+          yield
+        rescue APIError, ConnectionError, TimeoutError => e
+          delay = retry_delay(e, verb, headers, retries)
+          raise if delay.nil?
+          @sleeper.call(delay)
+          retries += 1
+          retry
+        end
+      end
+
+      ##
+      # Decide whether a failed attempt is retried, and after how long.
+      #
+      # A `429` or `503` means the server refused the request before admitting
+      # it, so it is retried for any request, unless the response says
+      # `x-should-retry: false`. A transport failure is ambiguous (the request
+      # may have run), so it is retried only when the request is safe to
+      # repeat. Everything else is final.
+      #
+      # @param error [Error] The error the attempt raised.
+      # @param verb [Symbol] The HTTP method.
+      # @param headers [Hash, nil] The extra request headers.
+      # @param retries [Integer] How many retries have already been made.
+      # @return [Float, nil] The delay in seconds before the next attempt, or
+      #     `nil` to raise the error now.
+      #
+      def retry_delay(error, verb, headers, retries)
+        return nil if retries >= @config.max_retries
+        if error.is_a?(APIError)
+          return nil if error.headers["x-should-retry"].to_s.strip.casecmp?("false")
+          return nil unless [429, 503].include?(error.status)
+          retry_after = error.retry_after
+          return (retry_after <= MAX_RETRY_AFTER ? retry_after : nil) if retry_after
+        else
+          return nil unless safe_to_repeat?(verb, headers)
+        end
+        backoff_delay(retries)
+      end
+
+      ##
+      # Whether a request may be repeated after a transport failure, when it
+      # may or may not have reached the server: a GET, DELETE, or PATCH, or a
+      # POST that carries an `Idempotency-Key` header (so the server replays
+      # rather than re-runs it).
+      #
+      # @param verb [Symbol] The HTTP method.
+      # @param headers [Hash, nil] The extra request headers.
+      # @return [boolean]
+      #
+      def safe_to_repeat?(verb, headers)
+        return true unless verb == :post
+        return false if headers.nil?
+        headers.any? { |name, value| name.to_s.casecmp?("Idempotency-Key") && !value.nil? }
+      end
+
+      ##
+      # The exponential backoff delay for a retry made without a server
+      # `Retry-After`: `INITIAL_RETRY_DELAY` doubled per prior retry, capped at
+      # `MAX_RETRY_DELAY`, times a jitter factor in `[0.75, 1.0]`.
+      #
+      # @param retries [Integer] How many retries have already been made.
+      # @return [Float] The delay in seconds.
+      #
+      def backoff_delay(retries)
+        [INITIAL_RETRY_DELAY * (2**retries), MAX_RETRY_DELAY].min * ::Kernel.rand(0.75..1.0)
+      end
+
+      ##
+      # Return a stream response, unread, when its status is a success, or
+      # raise the status-mapped {APIError} for it.
+      #
+      # @param response [HTTP::Response] The stream response.
+      # @return [HTTP::Response] The same response.
+      # @raise [APIError] If the status is not a success.
+      #
+      def check_stream_status(response)
+        return response if response.status.success?
+        raise APIError.from_response(status: response.code, body: response.body.to_s,
+                                     headers: normalize_headers(response.headers))
+      end
 
       ##
       # Wrap a streaming response body so transport-level failures hit while
