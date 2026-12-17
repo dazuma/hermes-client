@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "helper"
+require "socket"
+require "timeout"
 require "webmock"
 
 describe ::HermesAgent::Client::Transport do
@@ -199,7 +201,7 @@ describe ::HermesAgent::Client::Transport do
     http_session = Object.new
     http_session.define_singleton_method(:post) { |*_args, **_kwargs| response }
     result = transport(base_url: "https://example.test")
-    result.define_singleton_method(:session) { http_session }
+    result.define_singleton_method(:stream_client) { http_session }
     result
   end
 
@@ -339,5 +341,107 @@ describe ::HermesAgent::Client::Transport do
     tr = transport(base_url: "https://example.test")
     assert_raises(::HermesAgent::Client::ConnectionError) { tr.get("/health") }
     assert_equal({"status" => "ok"}, tr.get("/health"))
+  end
+
+  # Run a tiny real HTTP/1.1 server on a random localhost port. `/stream`
+  # answers with a chunked SSE body that sends one event and then stays open
+  # (no Content-Length, no terminating chunk) until the test releases it;
+  # every other path answers a small keep-alive JSON body. Yields the base URL.
+  # WebMock is disabled for the duration so the transport makes real requests.
+  def with_held_stream_server
+    ::WebMock.disable!
+    server = ::TCPServer.new("127.0.0.1", 0)
+    release = ::Thread::Queue.new
+    handlers = []
+    acceptor = ::Thread.new do
+      loop { handlers << ::Thread.new(server.accept) { |sock| serve_held_stream(sock, release) } }
+    rescue ::IOError, ::SystemCallError
+      nil
+    end
+    yield "http://127.0.0.1:#{server.addr[1]}"
+  ensure
+    release&.close
+    server&.close
+    acceptor&.join(1)
+    # Keep-alive handlers may still be blocked reading an idle client socket.
+    handlers&.each(&:kill)
+  end
+
+  def serve_held_stream(sock, release)
+    while (request_line = sock.gets)
+      headers = {}
+      while (line = sock.gets) && line != "\r\n"
+        name, value = line.split(":", 2)
+        headers[name.downcase] = value.strip
+      end
+      sock.read(headers["content-length"].to_i) if headers["content-length"]
+      if request_line.split[1] == "/stream"
+        sock.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+        event = "data: {}\n\n"
+        sock.write("#{event.bytesize.to_s(16)}\r\n#{event}\r\n")
+        release.pop
+        sock.write("0\r\n\r\n")
+        break
+      end
+      body = %({"ok":true})
+      sock.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" \
+                 "Content-Length: #{body.bytesize}\r\n\r\n#{body}")
+    end
+  rescue ::IOError, ::SystemCallError
+    nil
+  ensure
+    sock.close
+  end
+
+  it "completes a post issued while a stream_post body is still unread, without reading the stream" do
+    with_held_stream_server do |base_url|
+      tr = transport(base_url: base_url, read_timeout: 10)
+      tr.post("/warmup", {}) # open the persistent session connection first
+      stream = tr.stream_post("/stream", {}).body
+      result = ::Timeout.timeout(3) { tr.post("/control", {}) }
+      assert_equal({"ok" => true}, result.body)
+      # The post left the stream unread: its first event is still there to read.
+      assert_equal("data: {}\n\n", ::Timeout.timeout(3) { stream.first })
+    end
+  end
+
+  it "completes a post issued while a stream_get body is still unread" do
+    with_held_stream_server do |base_url|
+      tr = transport(base_url: base_url, read_timeout: 10)
+      tr.stream_get("/stream")
+      result = ::Timeout.timeout(3) { tr.post("/control", {}) }
+      assert_equal({"ok" => true}, result.body)
+    end
+  end
+
+  it "opens streams on a dedicated non-persistent client, not the persistent session" do
+    stub_request(:post, "https://example.test/v1/responses").to_return(status: 200, body: "data: {}\n\n")
+    stub_request(:get, "https://example.test/v1/runs/run_1/events").to_return(status: 200, body: "data: {}\n\n")
+    tr = transport(base_url: "https://example.test")
+    tr.define_singleton_method(:session) { raise "streams must not use the persistent session" }
+    assert_equal("data: {}\n\n", tr.stream_post("/v1/responses", {}).body.to_a.join)
+    assert_equal("data: {}\n\n", tr.stream_get("/v1/runs/run_1/events").to_a.join)
+  end
+
+  it "builds a fresh non-persistent stream client per stream with the session settings" do
+    tr = transport(base_url: "https://example.test", api_key: "secret", read_timeout: 30, open_timeout: 5)
+    first = tr.send(:stream_client)
+    refute(first.persistent?, "expected the stream client not to be persistent")
+    refute_same(first, tr.send(:stream_client), "expected a new client per stream")
+    options = first.send(:default_options)
+    assert_equal("Bearer secret", options.headers["Authorization"])
+    assert_equal({read_timeout: 30, connect_timeout: 5}, options.timeout_options)
+  end
+
+  it "closes the stream connection when the consumer stops iterating early" do
+    connection = ::Object.new
+    connection.define_singleton_method(:close) { @closed = true }
+    connection.define_singleton_method(:closed?) { !!@closed }
+    body = ::Object.new
+    body.define_singleton_method(:each) { |&blk| ["a", "b"].each { |chunk| blk.call(chunk) } }
+    body.define_singleton_method(:connection) { connection }
+    enum = transport(base_url: "https://example.test").send(:map_stream_errors, body)
+    assert_equal("a", enum.first) # Enumerable#first stops iterating after one chunk
+    assert(connection.closed?, "expected the abandoned stream connection to be closed")
   end
 end
