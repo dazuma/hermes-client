@@ -23,6 +23,50 @@ The counter that identifies one execution attempt of a run's admission. An
 answer or resolution counts only for the generation the caller observed.
 _Avoid_: generation number, epoch
 
+### Sessions
+
+**Session**:
+A conversation record stored on the gateway: a transcript, usage counters and
+metadata, identified by its session id. Every turn lands in exactly one
+session, whichever surface sent it.
+_Avoid_: thread, chat, history
+
+**Transcript**:
+The ordered messages a session has stored, which surfaces that continue the
+session load as a turn's context.
+_Avoid_: history, messages (on their own)
+
+**Session key**:
+A caller-chosen name that selects or binds a session and scopes the agent's
+long-term memory. Kept apart from the **session id**, which identifies the
+session itself.
+_Avoid_: conversation id, channel id
+
+**Source**:
+The channel that created a session: the API server, the CLI, a scheduled job
+or a messaging platform. The API can only continue sessions it created.
+_Avoid_: origin, platform
+
+**Fork**:
+To start a new session from a copy of another's transcript. The new session
+records the original as its **parent session**, and the original ends.
+_Avoid_: branch, clone, copy
+
+**Parent session**:
+The session another session was started from, such as the original of a fork.
+
+**Ended**:
+The state of a session that has been closed, by a fork or by the caller, with
+an end reason.
+_Avoid_: closed, archived (a separate display flag)
+
+**Conversation**:
+A chain of Responses turns, each continuing from the previous response,
+tracked by the latest response id or by a server-kept name. Its context comes
+from the stored responses, not from a session's transcript, so it is not a
+session.
+_Avoid_: session (for a conversation), thread
+
 ### Agent setup
 
 **Skill**:
@@ -42,6 +86,11 @@ id**, the provider's own name for one of its models.
 _Avoid_: model (on its own, when the two could be confused)
 
 ### Turns
+
+**Turn**:
+One user message and all the agent's work to answer it: model calls, tool
+calls and the final reply.
+_Avoid_: exchange, round
 
 **Outcome**:
 Whether an agent turn finished cleanly, finished with only part of its
