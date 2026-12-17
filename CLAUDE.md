@@ -4,16 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-This gem is under active development. All planned resources (`health`,
-`capabilities`, `models`, `chat`, `responses`, `runs`, `jobs`, with streaming
-where the server offers it) are implemented, and tooling, packaging, and CI are
-set up.
+This gem is under active development (pre-1.0). It is **complete for Hermes
+v0.23**, the minimum supported server (verified against v0.23.6). All planned
+resources are implemented: `health`, `capabilities`, `models`, `chat`,
+`responses`, `runs`, and `jobs`, with streaming where the server offers it.
+They include the v0.23 additions: run controls (approval, clarify, steer,
+resolve-unknown), run event-stream resume, `Idempotency-Key` coverage on every
+create-type request, and automatic retry. Tooling, packaging, and CI are set
+up.
 
-The client is **being updated for Hermes v0.23** (the minimum supported server;
-verified against v0.23.6). Until that update finishes, **`docs/dev/DESIGN.md`
-is stale in places**: where it disagrees with the wire reference
-(`docs/dev/hermes-api-server.md`, already current for v0.23), the wire
-reference wins on server behavior.
+The new v0.23 resource groups (`/api/sessions*`, `/v1/skills`,
+`/v1/toolsets`, `/api/model/options`, `/v1/room-members/*`) are not wrapped
+yet.
 
 **Read [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) first.** It specifies the
 conventions, namespacing, resource API, return-value/streaming/error models,
@@ -107,7 +109,7 @@ process), so you can `start` once and probe repeatedly — important for the
 - `toys gateway probe <METHOD> <PATH> [--body=JSON] [--stream] [--token=TOKEN]
   [--idempotency-key=KEY] [--show-headers]` — the generic escape hatch. Bearer
   token defaults to the recorded key. `--idempotency-key` sends an
-  `Idempotency-Key` header (server dedupes ~5 min); `--show-headers` dumps all
+  `Idempotency-Key` header (keys are durable server-side); `--show-headers` dumps all
   response headers and the request latency to stderr.
 - Shortcuts: `toys gateway models`, `capabilities`, `health [--detailed]`,
   `chat "<text>" [--stream]`,
@@ -153,9 +155,10 @@ Key facts the client must accommodate:
 - **Endpoints:**
   - `POST /v1/chat/completions` — OpenAI-compatible chat (messages array, inline images via `image_url`).
   - `POST /v1/responses` — Responses API with server-side conversation persistence; chain turns via `previous_response_id` or a named `conversation`.
-  - `POST /v1/runs` — long-form streaming runs; returns a `run_id` for progress tracking.
+  - `POST /v1/runs` — long-form streaming runs; returns a `run_id` for progress tracking (poll, resumable event stream, and run controls: stop, approval, clarify, steer, resolve-unknown).
   - `GET /v1/models`, `GET /v1/capabilities` — discovery (advertised models, feature support).
-- **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over the `http` connection. Chat completions emit custom `hermes.tool.progress` events for tool execution; the Responses API uses OpenAI-style event types (`function_call`, `function_call_output`, etc.).
+  - `/api/jobs` — scheduled jobs; `/health`, `/health/detailed` — health (root paths, no `/v1`).
+- **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over a dedicated per-stream `http` connection. Chat completions emit named `hermes.tool.progress`, `hermes.status`, and `approval.request` frames alongside the chunks; the Responses API uses OpenAI-style event types (`function_call`, `function_call_output`, etc.).
 
 ## Agent skills
 

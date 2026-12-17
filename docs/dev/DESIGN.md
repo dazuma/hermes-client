@@ -799,7 +799,7 @@ workflow and Other run controls.
 - **Kind guard:** both respond methods raise `ArgumentError`, with no request,
   when `prompt.kind` is present and names the other kind (else the server
   answers a misleading `409 approval_not_pending`). A kind-less prompt passes.
-  Both return **`RunPromptResponse`** (renamed from `RunApprovalResponse`):
+  Both return **`RunPromptResponse`**:
   `run_id`, `status`, `prompt_id`, and strict `resolved?` /
   `already_resolved?` derived from `status`. `already_resolved` is a status,
   never raised: the prompt settled some other way (timeout, another answer)
@@ -1028,10 +1028,9 @@ Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
   event wrapper, and implements the block-or-enumerator contract. The
   `event_class:` may be a single `Entity` subclass (wrapping every frame) or a
   callable that picks the class from the frame's SSE `event:` name — the latter
-  lets one stream surface heterogeneous events (chat uses it to route
-  `hermes.tool.progress` frames to `ChatToolProgress` and everything else to
-  `ChatCompletionChunk`; Responses passes a single class since its event
-  identity is also carried in-payload as `type`). It is single-pass and
+  lets one stream surface heterogeneous events (chat routes its named frames
+  five ways and Responses splits off `hermes.status`; see Streaming → Event
+  wrapping). It is single-pass and
   HTTP-agnostic (it consumes anything yielding String chunks via `#each`), and
   builds the final aggregated object via an injected aggregator — for chat,
   `ChatCompletion.from_chunks`, which ignores non-chunk events (the chat stream
