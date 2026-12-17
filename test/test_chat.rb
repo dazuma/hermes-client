@@ -656,6 +656,7 @@ describe "Resources::Chat#stream_create frame routing" do
       "\"allow_permanent\":true,\"event\":\"approval.request\",\"run_id\":\"chatcmpl-abc\"," \
       "\"timestamp\":1.5,\"session_id\":\"s1\",\"choices\":[\"once\",\"session\",\"always\",\"deny\"]}\n\n",
       "event: hermes.status\ndata: {\"kind\":\"lifecycle\",\"text\":\"Waiting for the provider\"}\n\n",
+      "event: hermes.future\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"not text\"}}]}\n\n",
       "data: {\"object\":\"chat.completion.chunk\"," \
       "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Denied.\"},\"finish_reason\":\"stop\"}]}\n\n",
       "data: [DONE]\n\n",
@@ -674,9 +675,16 @@ describe "Resources::Chat#stream_create frame routing" do
        ::HermesAgent::Client::Entities::ChatToolProgress,
        ::HermesAgent::Client::Entities::ChatApprovalRequest,
        ::HermesAgent::Client::Entities::StreamStatus,
+       ::HermesAgent::Client::Entity,
        ::HermesAgent::Client::Entities::ChatCompletionChunk],
       classes
     )
+  end
+
+  it "passes an unrecognized named frame through as a plain Entity" do
+    events = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).to_a
+    unknown = events.find { |event| event.instance_of?(::HermesAgent::Client::Entity) }
+    assert_equal("not text", unknown["choices"].first["delta"]["content"])
   end
 
   it "exposes the approval prompt and status details" do

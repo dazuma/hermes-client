@@ -108,6 +108,9 @@ module HermesAgent
         #   block, on the same client (see {Entities::ChatApprovalRequest}).
         # - `hermes.status` → {Entities::StreamStatus}, a server lifecycle or
         #   warning notice.
+        # - Any other name → a plain {Entity} (read it via {Entity#to_h} /
+        #   {Entity#[]}), so a frame added by a newer server passes through
+        #   rather than being misread as a chunk.
         #
         # With a block, each event is yielded as it arrives and the assembled
         # {Entities::ChatCompletion} is returned once the stream closes. Without
@@ -138,9 +141,9 @@ module HermesAgent
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ChatCompletionChunk, Entities::ChatToolProgress,
-        #     Entities::ChatApprovalRequest, Entities::StreamStatus]
+        #     Entities::ChatApprovalRequest, Entities::StreamStatus, Entity]
         #     Each streamed event: a text chunk, a tool-progress frame, an
-        #     approval prompt, or a status notice.
+        #     approval prompt, a status notice, or an unrecognized named frame.
         # @return [Entities::ChatCompletion, Stream] The assembled completion
         #     (carrying the server's session headers) when a block is given,
         #     otherwise the {Stream}.
@@ -170,7 +173,8 @@ module HermesAgent
             when TOOL_PROGRESS_EVENT then Entities::ChatToolProgress
             when STATUS_EVENT then Entities::StreamStatus
             when APPROVAL_REQUEST_EVENT then Entities::ChatApprovalRequest
-            else chunk_builder
+            when nil then chunk_builder
+            else Entity
             end
           end
           stream = Stream.new(result.body, event_class: event_class, terminator: "[DONE]") do |events|
