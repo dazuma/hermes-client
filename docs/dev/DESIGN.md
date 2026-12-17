@@ -115,8 +115,8 @@ HermesAgent::Client::Error                 (base; rescue this to catch all)
     PermissionError        (403)
     NotFoundError          (404)
     ConflictError          (409)           (run-control refusal / idempotency conflict)
-    RateLimitError         (429)
-    ServerError            (>= 500)
+    RateLimitError         (429)           (raised only after automatic retries run out)
+    ServerError            (>= 500)        (503s are retried first; see Retries)
 ```
 
 `APIError` carries `#status`, `#headers` (downcased-key normalized, same as the
@@ -124,7 +124,16 @@ success path), `#body` (raw), a parsed `#error` hash when the server returns a
 structured error, and `#code` — the inner `error.code` string (`nil` when the
 nested envelope has no `code`, and for the flat jobs envelope and bare-text
 bodies). `#code` names the specific reason within a class, so callers can write
-`rescue ConflictError => e; e.code == "stale_generation"`.
+`rescue ConflictError => e; e.code == "stale_generation"`. `#retry_after` is
+the `Retry-After` header parsed as seconds (`Float`), `nil` when absent or not
+a non-negative number (HTTP-date forms included; the gateway sends only
+integer seconds); the retry loop uses the same parser.
+
+`RateLimitError` (`429 rate_limit_exceeded`, the concurrent-run cap) arrives
+with `Retry-After: 1`, and the client retries it automatically for any request,
+so the caller sees it only once the retries run out. `ConnectionError` /
+`TimeoutError` are retried only for requests that are safe to repeat. See
+Retries.
 
 The server emits **three** error-envelope shapes (nested OpenAI-style JSON; a
 flat `{error: "<string>"}` for jobs business errors; bare text for router-level
@@ -232,6 +241,7 @@ client = HermesAgent::Client.new(
   open_timeout: nil,                     # connection-open timeout (seconds)
   write_timeout: nil,                    # request-write timeout (seconds)
   keep_alive_timeout: 5,                 # persistent-connection idle reuse window (seconds)
+  max_retries: 2,                        # automatic retries per request; 0 disables (see Retries)
 )
 ```
 
@@ -276,9 +286,13 @@ Notes:
   read, read failure, or the consumer stopping early (`break`, `first`) —
   via an `ensure` in `map_stream_errors`. A stream that is never iterated (or
   is abandoned mid-way through external `next` iteration) keeps its socket
-  until garbage collection; see Known limitations. Any future retry loop wraps
-  `stream_post` / `stream_get` unchanged: each attempt opens its own
-  connection.
+  until garbage collection; see Known limitations. The retry loop (see
+  Retries) wraps `stream_post` / `stream_get` unchanged: each attempt opens
+  its own connection.
+- `max_retries:` (default `Configuration::DEFAULT_MAX_RETRIES = 2`, at most
+  three attempts) sets the automatic retry budget; `0` disables retries. It is
+  a `Configuration` accessor, so the config block can set it too. There is no
+  per-call override: build a second client for a different policy.
 - The bearer token is sent as `Authorization: Bearer <api_key>` on every
   request. Default client-side env var is **`HERMES_API_KEY`** (distinct from
   the server's own `API_SERVER_KEY`).
@@ -306,6 +320,67 @@ Notes:
     back only when one was sent. `GET /v1/responses/{id}` returns **neither**.
   - The client reads these response headers onto the returned entity (see
     "Return values" below); they come from headers, not the JSON body.
+
+## Retries
+
+The client retries failed requests automatically, on by default. Hermes v0.23
+sends real retry signals: `503 gateway_draining` and `429
+rate_limit_exceeded` with `Retry-After: 1`, other session-authority `503`s with
+`Retry-After`, and `503 admission_queued` marked `x-should-retry: false`
+(catalog: [`hermes-api-server.md`](hermes-api-server.md) → Error model).
+
+- **Principle.** A `429` or `503` means the server refused the request
+  **before admitting it**, so repeating it is safe for any request. A
+  transport failure (`ConnectionError`, `TimeoutError`) is ambiguous — the
+  request may have run — so it is retried only for a request that is **safe
+  to repeat**.
+- **Retryable outcomes**, checked in order on each failed attempt:
+  1. a response with `x-should-retry: false` is never retried, whatever its
+     status;
+  2. `429` / `503`: retried for every request;
+  3. `ConnectionError` / `TimeoutError`: retried only if safe to repeat. No
+     special case for failures that prove the request was never sent
+     (connect timeout, `ECONNREFUSED`): every transport failure counts as
+     ambiguous;
+  4. everything else is raised at once — `4xx`, `500`, `502`
+     (`agent_incomplete` is a final result for that turn), other `5xx`,
+     `MalformedResponseError`.
+- **Safe to repeat:** GET, DELETE, PATCH (jobs `update` replaces fields), and
+  a POST that carries an `Idempotency-Key` header. `Transport` decides from
+  the method and the request headers it is given, so resources need no flag
+  and there is no per-endpoint allowlist. Everything else — keyless creates,
+  run controls, jobs `create`/`run`/`pause`/`resume` — is unsafe. **The client
+  does not generate keys**: keys are durable (no documented TTL on
+  chat/Responses), a keyed Responses `message` item changes shape, and a
+  timeout retry on Responses can get `409 unknown_execution` while the first
+  attempt is still running. Revisit only if callers ask.
+- **Streams.** `stream_post` / `stream_get` retry under the same rules, but
+  only until the response status arrives (a `429`/`503` status, or a transport
+  failure before the status line). Once the status is 2xx and the body
+  enumerator is returned, nothing is retried; failures while reading the body
+  surface as before. **Mid-stream resume belongs to the caller, not the retry
+  layer** (for runs, by reconnecting `runs.stream_events` from the last seen
+  event): the retry loop never reconnects a stream that has started. A keyless
+  `stream_post` is retried only on `429`/`503`; `stream_get` (run events) is a
+  GET, so always safe.
+- **Delay.** A `Retry-After` of non-negative seconds is waited out if it is
+  ≤ 60 s; a longer one is **raised at once** rather than retried. Otherwise
+  (no or unparseable `Retry-After`, or a transport failure) exponential
+  backoff: `0.5 * 2**retry_index` seconds (0.5, 1, 2, …) capped at 8 s, times
+  a jitter factor drawn uniformly from `[0.75, 1.0]`. The constants are private
+  on `Transport` (`MAX_RETRY_AFTER`, `INITIAL_RETRY_DELAY`, `MAX_RETRY_DELAY`).
+- **Config.** `Configuration#max_retries` (default `DEFAULT_MAX_RETRIES = 2`,
+  as in the OpenAI and Anthropic SDKs; `0` disables), also
+  `Client.new(max_retries:)`. No per-call override.
+- **Error surface.** When the retries run out, or the outcome is not
+  retryable, the **last** error is raised **unchanged** (same class, message,
+  status, body, headers): no wrapper class, no retry-count reader.
+  `APIError#retry_after` exposes the parsed header.
+- **Testability.** `Transport.new(config, sleeper:)` takes an injectable
+  sleeper (default `Kernel.sleep`), so tests record delays instead of
+  sleeping. Jitter uses `Kernel.rand`; tests assert the delay range. No
+  logging (the client has none). There is no integration test: the gateway
+  can't be made to send a `429`/`503` cheaply.
 
 ## Resource API
 
@@ -633,6 +708,14 @@ Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
   the same as on a non-streaming request, rather than leaking the raw
   `http`-gem exception. This keeps `Stream` HTTP-agnostic: it only ever sees
   mapped errors.
+  Every request method (`get` / `post` / `patch` / `delete` / `stream_post` /
+  `stream_get`) runs inside one private retry loop (`with_retries`): each
+  attempt runs the existing request, status check and (non-streaming) body
+  read inside `map_request_errors`, so a transport failure anywhere in the
+  attempt is a mapped `ConnectionError`/`TimeoutError`, and the loop decides
+  from the raised error, the HTTP method, and whether the request headers
+  carry `Idempotency-Key` (see Retries). For streams, an attempt ends at the
+  status check, so body reads happen outside the loop.
 - **Resource objects** are thin: they build paths and params and delegate to
   `Transport`, wrapping results in the appropriate `Entity` subclass.
 - **`Stream`** consumes the response body's byte chunks, parses SSE frames
@@ -681,19 +764,5 @@ findings now live in the resource sections above and in
   collected. Harmless for the session (it no longer shares that connection);
   closing it deterministically would need a `Stream#close` or a block-scoped
   API. Deferred until a caller needs it.
-- **No retry/backoff** — resolved as *won't build*, not merely deferred. A read
-  of the gateway source (`gateway/platforms/api_server.py`) confirms the server
-  signals **no automatically-retryable condition**: it sends no `Retry-After`
-  header (every `Retry-After` in the gateway tree is in the chat-platform
-  adapters, where the gateway is a *client* of Signal/Discord/etc.), emits no
-  `503`, and gives no timing hint. The only `429` is a fixed concurrent-runs
-  ceiling on `POST /v1/runs` (`_MAX_CONCURRENT_RUNS`, code `rate_limit_exceeded`,
-  no headers); it is concurrency- not time-based, so it clears when an in-flight
-  run finishes rather than after a wall-clock interval — a poor fit for blind
-  exponential backoff. The `502` (`agent_incomplete`) is a terminal per-run
-  outcome, not a transient condition. The client therefore surfaces these as
-  catchable errors (`429` → `RateLimitError`, `5xx` → `ServerError`) and leaves
-  the retry decision to the caller. Revisit only if a future server build starts
-  sending `Retry-After`/`503`.
 - Field mappings remain **best-effort pre-1.0**; `#to_h` / `#[]` and `**extra`
   are the escape hatches as the API surface firms up.

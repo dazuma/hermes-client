@@ -120,6 +120,40 @@ describe ::HermesAgent::Client::APIError do
     end
   end
 
+  describe "#retry_after" do
+    def error_with_retry_after(value)
+      headers = value.nil? ? {} : {"retry-after" => value}
+      ::HermesAgent::Client::APIError.from_response(status: 503, body: "{}", headers: headers)
+    end
+
+    it "parses an integer-seconds Retry-After as a Float" do
+      assert_equal(1.0, error_with_retry_after("1").retry_after)
+      assert_instance_of(::Float, error_with_retry_after("1").retry_after)
+    end
+
+    it "parses a fractional-seconds Retry-After" do
+      assert_equal(1.5, error_with_retry_after("1.5").retry_after)
+    end
+
+    it "parses a zero Retry-After" do
+      assert_equal(0.0, error_with_retry_after("0").retry_after)
+    end
+
+    it "returns nil when the header is absent" do
+      assert_nil(error_with_retry_after(nil).retry_after)
+    end
+
+    it "returns nil for an HTTP-date Retry-After" do
+      assert_nil(error_with_retry_after("Wed, 21 Oct 2015 07:28:00 GMT").retry_after)
+    end
+
+    it "returns nil for a negative or garbage Retry-After" do
+      assert_nil(error_with_retry_after("-1").retry_after)
+      assert_nil(error_with_retry_after("soon").retry_after)
+      assert_nil(error_with_retry_after("").retry_after)
+    end
+  end
+
   describe "#code" do
     it "returns the code from a nested envelope that carries one" do
       body = '{"error":{"message":"stale_generation","type":"invalid_request_error",' \

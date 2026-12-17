@@ -53,6 +53,9 @@ module HermesAgent
     # @param write_timeout [Numeric, nil] The request-write timeout in seconds.
     # @param keep_alive_timeout [Numeric] How long an idle persistent
     #     connection may be reused before being reopened. See {Configuration}.
+    # @param max_retries [Integer] How many times a failed request may be
+    #     retried automatically, or `0` to disable retries. See
+    #     {Configuration#max_retries}.
     # @yieldparam config [Configuration] The configuration, for customization.
     #
     def initialize(base_url: Configuration::DEFAULT_BASE_URL,
@@ -60,10 +63,11 @@ module HermesAgent
                    read_timeout: nil,
                    open_timeout: nil,
                    write_timeout: nil,
-                   keep_alive_timeout: Configuration::DEFAULT_KEEP_ALIVE_TIMEOUT)
+                   keep_alive_timeout: Configuration::DEFAULT_KEEP_ALIVE_TIMEOUT,
+                   max_retries: Configuration::DEFAULT_MAX_RETRIES)
       @config = Configuration.new(base_url: base_url, read_timeout: read_timeout,
                                   open_timeout: open_timeout, write_timeout: write_timeout,
-                                  keep_alive_timeout: keep_alive_timeout)
+                                  keep_alive_timeout: keep_alive_timeout, max_retries: max_retries)
       @config.api_key = api_key unless api_key.equal?(UNSET)
       yield @config if block_given?
       @transport = Transport.new(@config)

@@ -36,6 +36,18 @@ describe ::HermesAgent::Client::Configuration do
     assert_equal(5, config.keep_alive_timeout)
   end
 
+  it "defaults max_retries to 2" do
+    assert_equal(2, config_class::DEFAULT_MAX_RETRIES)
+    assert_equal(2, config_class.new.max_retries)
+  end
+
+  it "accepts max_retries as a keyword argument and an accessor" do
+    config = config_class.new(max_retries: 0)
+    assert_equal(0, config.max_retries)
+    config.max_retries = 5
+    assert_equal(5, config.max_retries)
+  end
+
   it "defaults api_key to nil when HERMES_API_KEY is unset" do
     ENV.delete("HERMES_API_KEY")
     config = config_class.new
