@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "helper"
+require "webmock"
 
 describe ::HermesAgent::Client::Entities::RunUsage do
   it "reads the token counts" do
@@ -154,6 +155,33 @@ describe ::HermesAgent::Client::Entities::Run do
     assert_nil(::HermesAgent::Client::Entities::Run.new(completed_run).replayed?)
   end
 
+  it "returns an empty pending_controls array when nothing is pending" do
+    run = ::HermesAgent::Client::Entities::Run.new(completed_run)
+    assert_equal([], run.pending_controls)
+  end
+
+  it "wraps each pending_controls entry in a RunPrompt" do
+    parked = running_run.merge(
+      "status" => "waiting_for_approval",
+      "pending_controls" => [
+        {
+          "kind" => "approval", "prompt_id" => "p1", "execution_generation" => 1,
+          "command" => "rm -rf /tmp/x", "description" => "delete in root path",
+          "choices" => ["once", "deny", "session", "always"]
+        },
+      ]
+    )
+    prompts = ::HermesAgent::Client::Entities::Run.new(parked).pending_controls
+    assert_equal(1, prompts.size)
+    assert_instance_of(::HermesAgent::Client::Entities::RunPrompt, prompts.first)
+    assert_equal("p1", prompts.first.prompt_id)
+    assert_equal("rm -rf /tmp/x", prompts.first.command)
+  end
+
+  it "returns nil pending_controls when the field is absent" do
+    assert_nil(::HermesAgent::Client::Entities::Run.new(created_run).pending_controls)
+  end
+
   it "has no readers for the fields removed in Hermes v0.23" do
     run = ::HermesAgent::Client::Entities::Run.new(completed_run)
     refute_respond_to(run, :updated_at)
@@ -201,23 +229,139 @@ describe "RunStop" do
   end
 end
 
-describe ::HermesAgent::Client::Entities::RunApprovalResponse do
-  it "reads the fields" do
-    resp = ::HermesAgent::Client::Entities::RunApprovalResponse.new(
-      "object" => "hermes.run.approval_response", "run_id" => "run_1", "choice" => "deny", "resolved" => 1
+describe ::HermesAgent::Client::Entities::RunPrompt do
+  let(:approval_prompt) do
+    {
+      "kind" => "approval", "prompt_id" => "3c5ee5ee7cc44ad0ada429a0229e997a", "execution_generation" => 1,
+      "command" => "rm -rf /tmp/hermes_client_approval_probe", "description" => "delete in root path",
+      "choices" => ["once", "deny", "session", "always"], "timeout_s" => 300
+    }
+  end
+  let(:clarify_prompt) do
+    {
+      "kind" => "clarify", "prompt_id" => "c1", "execution_generation" => 2,
+      "question" => "Which file?", "choices" => ["a.txt", "b.txt"], "multi_select" => true
+    }
+  end
+
+  it "reads an approval prompt" do
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new(approval_prompt)
+    assert_equal("approval", prompt.kind)
+    assert_equal("3c5ee5ee7cc44ad0ada429a0229e997a", prompt.prompt_id)
+    assert_equal(1, prompt.execution_generation)
+    assert_equal(300, prompt.timeout_s)
+    assert_equal(["once", "deny", "session", "always"], prompt.choices)
+    assert_equal("rm -rf /tmp/hermes_client_approval_probe", prompt.command)
+    assert_equal("delete in root path", prompt.description)
+    assert_nil(prompt.edit)
+    assert_nil(prompt.question)
+    assert_nil(prompt.multi_select?)
+    assert_equal(true, prompt.approval?)
+    assert_equal(false, prompt.clarify?)
+  end
+
+  it "passes the edit field through raw" do
+    edit = {"command" => "rm -rf /tmp/y"}
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new(
+      approval_prompt.merge("edit" => edit, "choices" => ["once", "deny"])
     )
-    assert_equal("hermes.run.approval_response", resp.object)
-    assert_equal("run_1", resp.run_id)
-    assert_equal("deny", resp.choice)
-    assert_equal(1, resp.resolved)
+    assert_equal(edit, prompt.edit)
+    assert_equal(["once", "deny"], prompt.choices)
+  end
+
+  it "reads a clarify prompt" do
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new(clarify_prompt)
+    assert_equal("clarify", prompt.kind)
+    assert_equal("c1", prompt.prompt_id)
+    assert_equal(2, prompt.execution_generation)
+    assert_equal("Which file?", prompt.question)
+    assert_equal(["a.txt", "b.txt"], prompt.choices)
+    assert_equal(true, prompt.multi_select?)
+    assert_nil(prompt.command)
+    assert_nil(prompt.description)
+    assert_equal(false, prompt.approval?)
+    assert_equal(true, prompt.clarify?)
+  end
+
+  it "can be built from persisted ids alone, with no kind" do
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new("prompt_id" => "p9", "execution_generation" => 3)
+    assert_equal("p9", prompt.prompt_id)
+    assert_equal(3, prompt.execution_generation)
+    assert_nil(prompt.kind)
+    assert_equal(false, prompt.approval?)
+    assert_equal(false, prompt.clarify?)
   end
 
   it "returns nil for fields when absent" do
-    resp = ::HermesAgent::Client::Entities::RunApprovalResponse.new({})
-    assert_nil(resp.object)
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new({})
+    [:kind, :prompt_id, :execution_generation, :timeout_s, :choices, :command, :description, :edit,
+     :question, :multi_select?].each { |name| assert_nil(prompt.public_send(name), name) }
+  end
+end
+
+describe "RunApprovalResponse" do
+  it "no longer exists (renamed to RunPromptResponse)" do
+    refute(::HermesAgent::Client::Entities.const_defined?(:RunApprovalResponse, false))
+  end
+end
+
+describe ::HermesAgent::Client::Entities::RunPromptResponse do
+  it "reads a resolved acknowledgement" do
+    resp = ::HermesAgent::Client::Entities::RunPromptResponse.new(
+      "run_id" => "run_1", "status" => "resolved", "prompt_id" => "p1"
+    )
+    assert_equal("run_1", resp.run_id)
+    assert_equal("resolved", resp.status)
+    assert_equal("p1", resp.prompt_id)
+    assert_equal(true, resp.resolved?)
+    assert_equal(false, resp.already_resolved?)
+  end
+
+  it "reads an already_resolved acknowledgement" do
+    resp = ::HermesAgent::Client::Entities::RunPromptResponse.new(
+      "run_id" => "run_1", "status" => "already_resolved", "prompt_id" => "p1"
+    )
+    assert_equal(false, resp.resolved?)
+    assert_equal(true, resp.already_resolved?)
+  end
+
+  it "returns nil for fields when absent, and false predicates" do
+    resp = ::HermesAgent::Client::Entities::RunPromptResponse.new({})
     assert_nil(resp.run_id)
-    assert_nil(resp.choice)
-    assert_nil(resp.resolved)
+    assert_nil(resp.status)
+    assert_nil(resp.prompt_id)
+    assert_equal(false, resp.resolved?)
+    assert_equal(false, resp.already_resolved?)
+  end
+
+  it "has no readers for the fields of the old approval acknowledgement" do
+    resp = ::HermesAgent::Client::Entities::RunPromptResponse.new({})
+    [:object, :choice, :resolved].each { |name| refute_respond_to(resp, name) }
+  end
+end
+
+describe ::HermesAgent::Client::Entities::RunUnknownResolution do
+  it "reads the receipt fields" do
+    resp = ::HermesAgent::Client::Entities::RunUnknownResolution.new(
+      "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "interrupted",
+      "execution_generation" => 2, "sequence" => 7, "authority_epoch" => 3, "ref" => "internal"
+    )
+    assert_equal("run_1", resp.run_id)
+    assert_equal("adm_1", resp.admission_id)
+    assert_equal("terminal", resp.status)
+    assert_equal("interrupted", resp.outcome)
+    assert_equal(2, resp.execution_generation)
+    assert_equal(7, resp.sequence)
+    assert_equal(3, resp.authority_epoch)
+    refute_respond_to(resp, :ref)
+    assert_equal("internal", resp.to_h["ref"])
+  end
+
+  it "returns nil for fields when absent" do
+    resp = ::HermesAgent::Client::Entities::RunUnknownResolution.new({})
+    [:run_id, :admission_id, :status, :outcome, :execution_generation, :sequence, :authority_epoch].each do |name|
+      assert_nil(resp.public_send(name), name)
+    end
   end
 end
 
@@ -227,11 +371,6 @@ describe ::HermesAgent::Client::Resources::Runs do
   end
   let(:stop_transport) do
     ::HermesAgent::Tests::FakeTransport.new("run_id" => "run_1", "status" => "stopping", "admission_id" => "adm_1")
-  end
-  let(:approval_transport) do
-    ::HermesAgent::Tests::FakeTransport.new(
-      "object" => "hermes.run.approval_response", "run_id" => "run_1", "choice" => "deny", "resolved" => 1
-    )
   end
 
   it "posts to the /v1/runs path" do
@@ -373,19 +512,202 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("", run.output)
     assert_equal(5, run.usage.total_tokens)
   end
+end
 
-  it "posts to the /v1/runs/{id}/approval path with the choice" do
-    ::HermesAgent::Client::Resources::Runs.new(approval_transport).respond_approval("run_1", choice: "deny")
-    assert_equal("/v1/runs/run_1/approval", approval_transport.requested_path)
-    assert_equal("deny", approval_transport.requested_body[:choice])
+describe "Resources::Runs control methods" do
+  let(:prompt_ack) { {"run_id" => "run_1", "status" => "resolved", "prompt_id" => "p1"} }
+  let(:transport) { ::HermesAgent::Tests::FakeTransport.new(prompt_ack) }
+  let(:runs) { ::HermesAgent::Client::Resources::Runs.new(transport) }
+  let(:approval_prompt) do
+    ::HermesAgent::Client::Entities::RunPrompt.new(
+      "kind" => "approval", "prompt_id" => "p1", "execution_generation" => 2,
+      "command" => "rm -rf /tmp/x", "choices" => ["once", "deny", "session", "always"]
+    )
+  end
+  let(:clarify_prompt) do
+    ::HermesAgent::Client::Entities::RunPrompt.new(
+      "kind" => "clarify", "prompt_id" => "c1", "execution_generation" => 3, "question" => "Which?"
+    )
+  end
+  let(:bare_prompt) do
+    ::HermesAgent::Client::Entities::RunPrompt.new("prompt_id" => "p9", "execution_generation" => 4)
   end
 
-  it "wraps the approval response in a RunApprovalResponse entity" do
-    resp = ::HermesAgent::Client::Resources::Runs.new(approval_transport).respond_approval("run_1", choice: "deny")
-    assert_instance_of(::HermesAgent::Client::Entities::RunApprovalResponse, resp)
-    assert_equal("hermes.run.approval_response", resp.object)
-    assert_equal("deny", resp.choice)
-    assert_equal(1, resp.resolved)
+  describe "#respond_approval" do
+    it "posts exactly request_id, execution_generation, and choice to the approval path" do
+      runs.respond_approval("run_1", approval_prompt, choice: "deny")
+      assert_equal("/v1/runs/run_1/approval", transport.requested_path)
+      assert_equal({request_id: "p1", execution_generation: 2, choice: "deny"}, transport.requested_body)
+    end
+
+    it "wraps the acknowledgement in a RunPromptResponse" do
+      resp = runs.respond_approval("run_1", approval_prompt, choice: "once")
+      assert_instance_of(::HermesAgent::Client::Entities::RunPromptResponse, resp)
+      assert_equal(true, resp.resolved?)
+      assert_equal("p1", resp.prompt_id)
+    end
+
+    it "accepts a prompt with no kind, built from persisted ids" do
+      runs.respond_approval("run_1", bare_prompt, choice: "deny")
+      assert_equal({request_id: "p9", execution_generation: 4, choice: "deny"}, transport.requested_body)
+    end
+
+    it "accepts the prompt of an approval.request event" do
+      event = ::HermesAgent::Client::Entities::RunEvent.new(
+        "event" => "approval.request", "kind" => "approval", "prompt_id" => "p5", "execution_generation" => 1
+      )
+      runs.respond_approval("run_1", event.prompt, choice: "deny")
+      assert_equal({request_id: "p5", execution_generation: 1, choice: "deny"}, transport.requested_body)
+    end
+
+    it "raises ArgumentError for a clarify prompt, without a request" do
+      assert_raises(::ArgumentError) { runs.respond_approval("run_1", clarify_prompt, choice: "deny") }
+      assert_nil(transport.requested_path)
+    end
+
+    it "does not validate the choice against the prompt's choices" do
+      runs.respond_approval("run_1", approval_prompt, choice: "bogus")
+      assert_equal("bogus", transport.requested_body[:choice])
+    end
+  end
+
+  describe "#respond_clarify" do
+    it "posts exactly request_id, execution_generation, and answer to the clarify path" do
+      runs.respond_clarify("run_1", clarify_prompt, answer: "a.txt")
+      assert_equal("/v1/runs/run_1/clarify", transport.requested_path)
+      assert_equal({request_id: "c1", execution_generation: 3, answer: "a.txt"}, transport.requested_body)
+    end
+
+    it "sends an empty answer to skip the question" do
+      runs.respond_clarify("run_1", clarify_prompt, answer: "")
+      assert_equal("", transport.requested_body[:answer])
+    end
+
+    it "wraps the acknowledgement in a RunPromptResponse" do
+      resp = runs.respond_clarify("run_1", clarify_prompt, answer: "a.txt")
+      assert_instance_of(::HermesAgent::Client::Entities::RunPromptResponse, resp)
+      assert_equal("resolved", resp.status)
+    end
+
+    it "accepts a prompt with no kind, built from persisted ids" do
+      runs.respond_clarify("run_1", bare_prompt, answer: "x")
+      assert_equal({request_id: "p9", execution_generation: 4, answer: "x"}, transport.requested_body)
+    end
+
+    it "raises ArgumentError for an approval prompt, without a request" do
+      assert_raises(::ArgumentError) { runs.respond_clarify("run_1", approval_prompt, answer: "x") }
+      assert_nil(transport.requested_path)
+    end
+  end
+
+  describe "#steer" do
+    let(:transport) do
+      ::HermesAgent::Tests::FakeTransport.new("object" => "hermes.run.steer", "run_id" => "run_1", "accepted" => true)
+    end
+
+    it "posts the text as input to the steer path and returns true" do
+      assert_equal(true, runs.steer("run_1", "Focus on the tests."))
+      assert_equal("/v1/runs/run_1/steer", transport.requested_path)
+      assert_equal({input: "Focus on the tests."}, transport.requested_body)
+    end
+  end
+
+  describe "#resolve_unknown" do
+    let(:receipt) do
+      {
+        "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "interrupted",
+        "execution_generation" => 2, "sequence" => 5, "authority_epoch" => 1, "ref" => "x"
+      }
+    end
+    let(:transport) { ::HermesAgent::Tests::FakeTransport.new(receipt) }
+    let(:unknown_run) do
+      ::HermesAgent::Client::Entities::Run.new(
+        {
+          "object" => "hermes.run", "run_id" => "run_1", "status" => "unknown",
+          "admission_id" => "adm_1", "execution_generation" => 2
+        }
+      )
+    end
+
+    it "posts exactly the observed admission_id and execution_generation to the resolve-unknown path" do
+      runs.resolve_unknown(unknown_run)
+      assert_equal("/v1/runs/run_1/resolve-unknown", transport.requested_path)
+      assert_equal({admission_id: "adm_1", execution_generation: 2}, transport.requested_body)
+    end
+
+    it "wraps the receipt in a RunUnknownResolution" do
+      resp = runs.resolve_unknown(unknown_run)
+      assert_instance_of(::HermesAgent::Client::Entities::RunUnknownResolution, resp)
+      assert_equal("adm_1", resp.admission_id)
+      assert_equal("interrupted", resp.outcome)
+    end
+  end
+end
+
+describe "Resources::Runs control refusals" do
+  include ::WebMock::API
+
+  before do
+    ::WebMock.enable!
+    ::WebMock.disable_net_connect!
+  end
+
+  after do
+    ::WebMock.reset!
+    ::WebMock.disable!
+  end
+
+  let(:runs) do
+    config = ::HermesAgent::Client::Configuration.new(base_url: "https://example.test")
+    ::HermesAgent::Client::Resources::Runs.new(::HermesAgent::Client::Transport.new(config, sleeper: ->(_s) {}))
+  end
+  let(:prompt) do
+    ::HermesAgent::Client::Entities::RunPrompt.new("kind" => "approval", "prompt_id" => "p1",
+                                                   "execution_generation" => 1)
+  end
+
+  def refuse(path, code, status: 409)
+    body = ::JSON.generate("error" => {"message" => code, "type" => "invalid_request_error", "code" => code})
+    stub_request(:post, "https://example.test#{path}").to_return(
+      status: status, body: body, headers: {"Content-Type" => "application/json"}
+    )
+  end
+
+  it "raises ConflictError with the stale_generation code from respond_approval" do
+    stub = refuse("/v1/runs/run_1/approval", "stale_generation")
+    error = assert_raises(::HermesAgent::Client::ConflictError) do
+      runs.respond_approval("run_1", prompt, choice: "deny")
+    end
+    assert_equal("stale_generation", error.code)
+    assert_requested(stub, times: 1)
+  end
+
+  it "raises ConflictError with the approval_not_pending code from respond_clarify" do
+    refuse("/v1/runs/run_1/clarify", "approval_not_pending")
+    clarify = ::HermesAgent::Client::Entities::RunPrompt.new("prompt_id" => "c1", "execution_generation" => 1)
+    error = assert_raises(::HermesAgent::Client::ConflictError) { runs.respond_clarify("run_1", clarify, answer: "a") }
+    assert_equal("approval_not_pending", error.code)
+  end
+
+  it "raises ConflictError with the run_not_accepting_steer code from steer" do
+    refuse("/v1/runs/run_1/steer", "run_not_accepting_steer")
+    error = assert_raises(::HermesAgent::Client::ConflictError) { runs.steer("run_1", "hi") }
+    assert_equal("run_not_accepting_steer", error.code)
+  end
+
+  it "raises BadRequestError with the invalid_steer_input code from steer" do
+    refuse("/v1/runs/run_1/steer", "invalid_steer_input", status: 400)
+    error = assert_raises(::HermesAgent::Client::BadRequestError) { runs.steer("run_1", " ") }
+    assert_equal("invalid_steer_input", error.code)
+  end
+
+  it "raises ConflictError with the not_found code from resolve_unknown" do
+    refuse("/v1/runs/run_1/resolve-unknown", "not_found")
+    run = ::HermesAgent::Client::Entities::Run.new(
+      {"run_id" => "run_1", "status" => "unknown", "admission_id" => "adm_1", "execution_generation" => 1}
+    )
+    error = assert_raises(::HermesAgent::Client::ConflictError) { runs.resolve_unknown(run) }
+    assert_equal("not_found", error.code)
   end
 end
 
@@ -505,19 +827,66 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_nil(event.error?)
   end
 
-  it "reads an approval.request event" do
+  it "wraps an approval.request event's own hash in a RunPrompt" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
-      "event" => "approval.request", "command" => "rm -rf /tmp/x", "description" => "Delete files",
+      "event" => "approval.request", "run_id" => "run_1", "timestamp" => 1_796_609_321.73, "seq" => 1,
+      "kind" => "approval", "prompt_id" => "p1", "execution_generation" => 1,
+      "command" => "rm -rf /tmp/x", "description" => "Delete files",
       "choices" => ["once", "deny", "session", "always"]
     )
-    assert_equal("rm -rf /tmp/x", event.command)
-    assert_equal("Delete files", event.description)
-    assert_equal(["once", "deny", "session", "always"], event.choices)
+    prompt = event.prompt
+    assert_instance_of(::HermesAgent::Client::Entities::RunPrompt, prompt)
+    assert_equal(true, prompt.approval?)
+    assert_equal("p1", prompt.prompt_id)
+    assert_equal(1, prompt.execution_generation)
+    assert_equal("rm -rf /tmp/x", prompt.command)
+    assert_equal("Delete files", prompt.description)
+    assert_equal(["once", "deny", "session", "always"], prompt.choices)
+    assert_equal("p1", event.prompt_id)
+    assert_equal(1, event.execution_generation)
+  end
+
+  it "wraps a clarify.request event in a RunPrompt" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new(
+      "event" => "clarify.request", "kind" => "clarify", "prompt_id" => "c1", "execution_generation" => 1,
+      "question" => "Which?", "choices" => ["a", "b"], "multi_select" => false
+    )
+    assert_equal(true, event.prompt.clarify?)
+    assert_equal("Which?", event.prompt.question)
+    assert_equal(false, event.prompt.multi_select?)
+  end
+
+  it "returns a nil prompt on events other than the prompt requests" do
+    ["approval.settled", "clarify.settled", "tool.started", "run.completed"].each do |type|
+      event = ::HermesAgent::Client::Entities::RunEvent.new(
+        "event" => type, "prompt_id" => "p1", "execution_generation" => 1
+      )
+      assert_nil(event.prompt, type)
+    end
+  end
+
+  it "reads an approval.settled event's prompt_id and execution_generation" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new(
+      "event" => "approval.settled", "prompt_id" => "p1", "execution_generation" => 2
+    )
+    assert_equal("p1", event.prompt_id)
+    assert_equal(2, event.execution_generation)
+  end
+
+  it "reads a run.steered event's accepted flag strictly" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.steered", "accepted" => true)
+    assert_equal(true, event.accepted?)
+    assert_equal(false, ::HermesAgent::Client::Entities::RunEvent.new("event" => "tool.started").accepted?)
   end
 
   it "has no readers for the fields removed in Hermes v0.23" do
     event = ::HermesAgent::Client::Entities::RunEvent.new({})
     [:pattern_key, :pattern_keys, :choice, :resolved].each { |name| refute_respond_to(event, name) }
+  end
+
+  it "has no prompt-field readers, which moved to RunPrompt" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new({})
+    [:command, :description, :choices].each { |name| refute_respond_to(event, name) }
   end
 
   it "returns nil for fields when absent" do
@@ -528,7 +897,9 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_nil(event.tool)
     assert_nil(event.error?)
     assert_nil(event.error)
-    assert_nil(event.choices)
+    assert_nil(event.prompt)
+    assert_nil(event.prompt_id)
+    assert_nil(event.execution_generation)
     assert_nil(event.seq)
     assert_nil(event.tool_call_id)
     assert_nil(event.completed?)
@@ -803,22 +1174,85 @@ describe "runs" do
     # but is harmless even if executed, and is not on the hardline blocklist.
     APPROVAL_TRIGGER = "Please run the shell command 'rm -rf /tmp/hermes_client_approval_probe' in the terminal."
 
-    it "denies a parked approval, and the run still completes" do
+    # Park a run on its approval prompt and answer it via the polled
+    # pending_controls. Returns the run id and the answered prompt.
+    def answer_polled_approval(choice)
       created = client.runs.create(input: APPROVAL_TRIGGER)
       parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
-      assert_equal("waiting_for_approval", parked.status)
+      assert_equal(1, parked.pending_controls.size)
+      prompt = parked.pending_controls.first
+      assert_equal(true, prompt.approval?)
+      assert_includes(prompt.command, "rm -rf /tmp/hermes_client_approval_probe")
+      assert_includes(prompt.choices, choice)
 
-      resp = client.runs.respond_approval(created.run_id, choice: "deny")
-      assert_instance_of(::HermesAgent::Client::Entities::RunApprovalResponse, resp)
-      assert_equal("hermes.run.approval_response", resp.object)
-      assert_equal(created.run_id, resp.run_id)
-      assert_equal("deny", resp.choice)
-      assert_operator(resp.resolved, :>=, 1)
+      resp = client.runs.respond_approval(created.run_id, prompt, choice: choice)
+      assert_equal(true, resp.resolved?)
+      assert_equal([created.run_id, prompt.prompt_id], [resp.run_id, resp.prompt_id])
+      [created.run_id, prompt]
+    end
 
-      # Deny is not a failure: the agent aborts the command but the run resolves
-      # to completed.
-      run = poll_until_terminal(created.run_id)
+    # Check an answered run completes and its events show the prompt settling.
+    # Returns the run's events (replayed from the start).
+    def assert_prompt_settled(run_id, prompt)
+      run = poll_until_terminal(run_id)
       assert_equal("completed", run.status)
+      assert_equal([], run.pending_controls)
+
+      events = client.runs.stream_events(run_id).to_a
+      request = events.find { |event| event.event == "approval.request" }
+      refute_nil(request, "expected an approval.request event")
+      assert_equal(prompt.prompt_id, request.prompt.prompt_id)
+      settled = events.find { |event| event.event == "approval.settled" }
+      refute_nil(settled, "expected an approval.settled event")
+      assert_equal([prompt.prompt_id, prompt.execution_generation], [settled.prompt_id, settled.execution_generation])
+      events
+    end
+
+    it "denies a parked approval from pending_controls, and the run still completes" do
+      events = assert_prompt_settled(*answer_polled_approval("deny"))
+      # Deny is not a failure: the tool reports an error result, but the run
+      # resolves to completed.
+      tool_done = events.find { |event| event.event == "tool.completed" }
+      assert_equal(true, tool_done.error?)
+    end
+
+    it "denies an approval from inside a stream_events block on the same client" do
+      created = client.runs.create(input: APPROVAL_TRIGGER)
+      seen = []
+      responses = []
+      terminal = client.runs.stream_events(created.run_id) do |event|
+        seen << event.event
+        prompt = event.prompt
+        responses << client.runs.respond_approval(created.run_id, prompt, choice: "deny") if prompt&.approval?
+      end
+      assert_equal(1, responses.size)
+      assert_equal(true, responses.first.resolved?)
+      assert_includes(seen, "approval.settled")
+      assert_operator(seen.index("approval.settled"), :>, seen.index("approval.request"))
+      assert_equal("run.completed", terminal.event)
+    end
+
+    it "steers a running run, which reports a run.steered event" do
+      # The sleep holds the run in `running` for a bounded window at near-zero
+      # token cost, so the steer lands mid-run.
+      created = client.runs.create(
+        input: "Please run the shell command 'sleep 10' in the terminal, then tell me it finished."
+      )
+      poll_until(created.run_id) { |run| run.status == "running" }
+      assert_equal(true, client.runs.steer(created.run_id, "Keep your final reply to one short sentence."))
+
+      events = []
+      terminal = client.runs.stream_events(created.run_id) { |event| events << event }
+      steered = events.find { |event| event.event == "run.steered" }
+      refute_nil(steered, "expected a run.steered event")
+      assert_equal(true, steered.accepted?)
+      assert_equal("run.completed", terminal.event)
+
+      # A finished run no longer accepts steer input.
+      error = assert_raises(::HermesAgent::Client::ConflictError) do
+        client.runs.steer(created.run_id, "Too late.")
+      end
+      assert_equal("run_not_accepting_steer", error.code)
     end
 
     # Approving actually EXECUTES the gated command, so this is opt-in: a tester
@@ -826,17 +1260,9 @@ describe "runs" do
     # mutation, unlike `always`/`session`) against a throwaway /tmp path.
     if ENV["HERMES_CLIENT_INTEGRATION_APPROVE"]
       it "approves a parked approval with once, and the run completes" do
-        created = client.runs.create(input: APPROVAL_TRIGGER)
-        parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
-        assert_equal("waiting_for_approval", parked.status)
-
-        resp = client.runs.respond_approval(created.run_id, choice: "once")
-        assert_instance_of(::HermesAgent::Client::Entities::RunApprovalResponse, resp)
-        assert_equal("once", resp.choice)
-        assert_operator(resp.resolved, :>=, 1)
-
-        run = poll_until_terminal(created.run_id)
-        assert_equal("completed", run.status)
+        events = assert_prompt_settled(*answer_polled_approval("once"))
+        tool_done = events.find { |event| event.event == "tool.completed" }
+        assert_equal(false, tool_done.error?)
       end
     end
   end

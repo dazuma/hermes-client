@@ -16,6 +16,10 @@ module HermesAgent
       # event stream with {#stream_events}. On a server configured with an API
       # key, these calls require a bearer token (see {Client} / {Configuration}).
       #
+      # A live run is controlled with {#stop}, {#steer}, and the prompt
+      # answers {#respond_approval} and {#respond_clarify}; a run left
+      # `"unknown"` by a gateway restart is settled with {#resolve_unknown}.
+      #
       # A run's status is read from its durable admission record, so {#get}
       # keeps working after the in-memory run record is evicted. Its event
       # buffer is shorter-lived: see {#stream_events}.
@@ -228,28 +232,149 @@ module HermesAgent
         end
 
         ##
-        # Answer a run's pending approval, when a gated dangerous command has
-        # parked it at `waiting_for_approval`.
+        # Answer a pending approval **prompt**: a gated dangerous command that
+        # has parked the run at `waiting_for_approval`.
         #
-        # A run has at most one outstanding approval, keyed by its id, so only
-        # the `run_id` and a `choice` are needed. `"once"` approves this one
-        # invocation; `"deny"` rejects it (the run still ends `completed`). Note
-        # `"always"` writes a permanent server-side allowlist entry and
-        # `"session"` auto-approves the pattern for the rest of the gateway
-        # session — prefer `"once"`/`"deny"` unless those side effects are
-        # intended. An invalid choice is rejected by the server.
+        # Get the prompt from {Entities::Run#pending_controls} (a poll) or
+        # {Entities::RunEvent#prompt} (an `approval.request` event); it can be
+        # answered from inside a {#stream_events} block. The request sends the
+        # prompt's id and {Entities::RunPrompt#execution_generation} with the
+        # `choice`. `"once"` approves this one invocation; `"deny"` rejects it
+        # (the run still ends `completed`). Note `"always"` writes a permanent
+        # server-side allowlist entry and `"session"` auto-approves the
+        # pattern for the rest of the gateway session — prefer `"once"`/`"deny"`
+        # unless those side effects are intended. The choice is not checked
+        # against {Entities::RunPrompt#choices} locally; the server rejects an
+        # invalid one.
+        #
+        # This call is not retried after a dropped connection or timeout (see
+        # {Configuration#max_retries}): answering a prompt that is no longer
+        # pending raises {ConflictError} (`approval_not_pending`), so poll
+        # {#get} to see whether a lost answer was applied.
         #
         # @param run_id [String] The run id (`"run_…"`).
+        # @param prompt [Entities::RunPrompt] The approval prompt to answer. A
+        #     prompt built from persisted ids alone (no
+        #     {Entities::RunPrompt#kind}) is accepted as is.
         # @param choice [String] One of `"once"`, `"session"`, `"always"`, or
         #     `"deny"`.
-        # @return [Entities::RunApprovalResponse] The approval acknowledgement.
-        # @raise [NotFoundError] If no such run exists (or it was evicted).
-        # @raise [APIError] On an invalid choice (`400`) or another non-2xx
-        #     response.
+        # @return [Entities::RunPromptResponse] The acknowledgement.
+        # @raise [ArgumentError] If `prompt` is a clarify prompt (use
+        #     {#respond_clarify}). No request is sent.
+        # @raise [BadRequestError] With {APIError#code} `invalid_params` on an
+        #     invalid choice.
+        # @raise [ConflictError] With {APIError#code} `stale_generation` if the
+        #     run is no longer executing the prompt's generation (it moved on,
+        #     or finished), or `approval_not_pending` if the prompt is unknown,
+        #     already answered, or a clarify prompt.
+        # @raise [NotFoundError] If no such run exists.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
-        def respond_approval(run_id, choice:)
-          body = {choice: choice}
-          Entities::RunApprovalResponse.new(@transport.post("/v1/runs/#{run_id}/approval", body).body)
+        def respond_approval(run_id, prompt, choice:)
+          check_prompt_kind(prompt, "approval", "respond_clarify")
+          body = {request_id: prompt.prompt_id, execution_generation: prompt.execution_generation, choice: choice}
+          Entities::RunPromptResponse.new(@transport.post("/v1/runs/#{run_id}/approval", body).body)
+        end
+
+        ##
+        # Answer a pending clarify **prompt**: a question the agent has asked
+        # the caller. A pending clarify leaves the run `running`, so look for
+        # it in {Entities::Run#pending_controls}, or take it from a
+        # `clarify.request` event ({Entities::RunEvent#prompt}).
+        #
+        # The endpoint (`POST /v1/runs/{run_id}/clarify`) is not advertised in
+        # `/v1/capabilities`. This call is not retried after a dropped
+        # connection or timeout (see {Configuration#max_retries}).
+        #
+        # @param run_id [String] The run id (`"run_…"`).
+        # @param prompt [Entities::RunPrompt] The clarify prompt to answer. A
+        #     prompt built from persisted ids alone (no
+        #     {Entities::RunPrompt#kind}) is accepted as is.
+        # @param answer [String] The answer, a single string even when the
+        #     question is {Entities::RunPrompt#multi_select?}. An empty string
+        #     skips the question.
+        # @return [Entities::RunPromptResponse] The acknowledgement.
+        # @raise [ArgumentError] If `prompt` is an approval prompt (use
+        #     {#respond_approval}). No request is sent.
+        # @raise [ConflictError] With {APIError#code} `stale_generation` if the
+        #     run is no longer executing the prompt's generation (it moved on,
+        #     or finished), or `approval_not_pending` if the prompt is unknown,
+        #     already answered, or an approval prompt.
+        # @raise [BadRequestError] With {APIError#code} `invalid_params` if the
+        #     answer is not a String.
+        # @raise [NotFoundError] If no such run exists.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def respond_clarify(run_id, prompt, answer:)
+          check_prompt_kind(prompt, "clarify", "respond_approval")
+          body = {request_id: prompt.prompt_id, execution_generation: prompt.execution_generation, answer: answer}
+          Entities::RunPromptResponse.new(@transport.post("/v1/runs/#{run_id}/clarify", body).body)
+        end
+
+        ##
+        # Steer a running run: inject guidance text into the turn without
+        # stopping it. The event stream shows a `run.steered` event. Text the
+        # turn did not consume comes back on the terminal event as
+        # {Entities::RunEvent#pending_steer}.
+        #
+        # This call is not retried after a dropped connection or timeout (see
+        # {Configuration#max_retries}).
+        #
+        # @param run_id [String] The run id (`"run_…"`).
+        # @param text [String] The guidance text.
+        # @return [true] The server accepted the steer.
+        # @raise [BadRequestError] With {APIError#code} `invalid_steer_input`
+        #     if the text is blank.
+        # @raise [ConflictError] With {APIError#code} `run_not_accepting_steer`
+        #     if the run's status is not `"running"`, or `steer_not_accepted`
+        #     if the agent refused it.
+        # @raise [ServerError] With {APIError#code} `steer_failed` if the
+        #     server failed to deliver it.
+        # @raise [NotFoundError] If no such run exists.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def steer(run_id, text)
+          @transport.post("/v1/runs/#{run_id}/steer", {input: text})
+          true
+        end
+
+        ##
+        # Settle a run whose status is `"unknown"`: its admission was lost in a
+        # gateway restart. Pass the {Entities::Run} from {#get} that showed the
+        # `"unknown"` status; the request names exactly the admission observed
+        # there ({Entities::Run#admission_id} and
+        # {Entities::Run#execution_generation}), so a run that has since moved
+        # on is not resolved by mistake.
+        #
+        # This call is not retried after a dropped connection or timeout (see
+        # {Configuration#max_retries}).
+        #
+        # @param run [Entities::Run] The run, as polled with {#get}; a sparse
+        #     run such as the create response lacks the needed fields.
+        # @return [Entities::RunUnknownResolution] The admission receipt.
+        # @raise [ConflictError] With {APIError#code} `not_found` if the
+        #     run's admission is no longer the one observed, or
+        #     `stale_generation` if the generation differs or the admission is
+        #     no longer `"unknown"`. (Repeating a resolution that succeeded
+        #     returns the same receipt.)
+        # @raise [BadRequestError] With {APIError#code} `invalid_params` if
+        #     `run` lacks the admission fields (e.g. the create response).
+        # @raise [NotFoundError] If no such run exists.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def resolve_unknown(run)
+          body = {admission_id: run.admission_id, execution_generation: run.execution_generation}
+          Entities::RunUnknownResolution.new(@transport.post("/v1/runs/#{run.run_id}/resolve-unknown", body).body)
+        end
+
+        private
+
+        # Raise ArgumentError when the prompt declares a kind other than the
+        # one the calling method answers. A prompt with no kind passes.
+        def check_prompt_kind(prompt, expected, other_method)
+          kind = prompt.kind
+          return if kind.nil? || kind == expected
+          raise ::ArgumentError, "#{kind} prompt #{prompt.prompt_id} cannot be answered here; use ##{other_method}"
         end
       end
     end

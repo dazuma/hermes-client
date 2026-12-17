@@ -980,7 +980,11 @@ Flow (verified 2026-12-06, deny path):
    { "run_id": "run_…", "status": "resolved", "prompt_id": "3c5ee5ee7cc44ad0ada429a0229e997a" }
    ```
 
-   (`status: "already_resolved"` is also possible; source-derived.) The same
+   (`status: "already_resolved"` is also possible, but only when the prompt
+   settled another way, e.g. timed out, between the server's pending check and
+   the resolve, so the answer may not have applied; re-answering an already
+   settled prompt is `409 approval_not_pending`, not `already_resolved`;
+   source-derived.) The same
    endpoint also answers a **streaming chat** approval, with the `chatcmpl-…` id
    as `{run_id}` (see Chat Completions › `approval.request`). Errors:
 
@@ -1018,7 +1022,11 @@ prompt fails closed, i.e. is treated as denied.
   event. Errors: `409 run_not_accepting_steer` (not `running`), `400
   invalid_steer_input`, `409 steer_not_accepted`, `500 steer_failed`.
 - **`POST /v1/runs/{id}/resolve-unknown`** — body exactly `{admission_id,
-  execution_generation}` → `200 {run_id, …receipt}`; mismatch → `409 not_found`.
+  execution_generation}` → `200 {run_id, …receipt}`. Admission mismatch → `409
+  not_found`; generation mismatch, or the admission no longer `unknown` → `409
+  stale_generation`; repeating a successful resolution returns the same receipt.
+  The receipt `outcome` is `interrupted`, or `completed`/`failed` when the owner
+  had captured the result.
 
 ### Jobs API — `/api/jobs` (scheduled background work)
 

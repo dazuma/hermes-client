@@ -79,8 +79,9 @@ module HermesAgent
       #
       # The poll is a projection of the run's durable admission: besides
       # {#status} it carries {#admission_id}, {#execution_generation},
-      # {#runtime}, and, while a tool is active, {#progress_at} and {#tool}.
-      # {#output} and {#usage} are always present on a poll (empty while the
+      # {#runtime}, {#pending_controls} (prompts awaiting an answer), and,
+      # while a tool is active, {#progress_at} and {#tool}. {#output} and
+      # {#usage} are always present on a poll (empty while the
       # run is in progress), but their contents depend on the outcome: use
       # {#status}, not {#output}, to tell how a run ended. The sparse shapes
       # (the create response, and the stop acknowledgement for a live run)
@@ -260,6 +261,24 @@ module HermesAgent
         end
 
         ##
+        # The prompts the run has parked on the caller and is waiting for
+        # answers to, each wrapped in a {RunPrompt}. Answer one with
+        # {Resources::Runs#respond_approval} or
+        # {Resources::Runs#respond_clarify}. A poll always carries the list
+        # (`[]` when nothing is pending); `nil` when the field is absent (the
+        # create response and the stop acknowledgement of a live run).
+        #
+        # A pending approval sets {#status} to `"waiting_for_approval"`, but a
+        # pending clarify leaves it `"running"`: check this list, not the
+        # status, to find a clarify.
+        # @return [Array<RunPrompt>, nil]
+        #
+        def pending_controls
+          raw = self["pending_controls"]
+          raw.is_a?(::Array) ? raw.map { |entry| RunPrompt.new(entry) } : nil
+        end
+
+        ##
         # The run's output text. Always present on a poll, but what it holds
         # depends on the outcome:
         #
@@ -311,11 +330,13 @@ module HermesAgent
       #   ({#text}, {#already_streamed?}). The final answer still arrives on
       #   `run.completed`.
       # - `approval.request`, `approval.settled`: a gated command awaits an
-      #   answer, and the answer was applied.
+      #   answer ({#prompt}), and the answer was applied ({#prompt_id},
+      #   {#execution_generation}).
       # - `clarify.request`, `clarify.settled`: the agent asks the caller a
-      #   question, and the answer was applied.
-      # - `run.steered`: a steer was accepted. `run.queued`: the run is queued
-      #   ({#message}). Neither is terminal.
+      #   question ({#prompt}), and the answer was applied ({#prompt_id},
+      #   {#execution_generation}).
+      # - `run.steered`: a steer was accepted ({#accepted?}). `run.queued`:
+      #   the run is queued ({#message}). Neither is terminal.
       # - `replay.truncated`: sent first on a resumed stream whose resume point
       #   is older than the retained backlog ({#oldest_retained_seq},
       #   {#requested_seq}). It has no {#seq}.
@@ -333,6 +354,12 @@ module HermesAgent
         #
         # @private
         TERMINAL_EVENTS = ["run.completed", "run.cancelled", "run.failed", "run.interrupted"].freeze
+
+        ##
+        # The `event` types that carry a {RunPrompt}.
+        #
+        # @private
+        PROMPT_EVENTS = ["approval.request", "clarify.request"].freeze
 
         ##
         # The terminal lifecycle event of a streamed run: the last event whose
@@ -580,7 +607,132 @@ module HermesAgent
         end
 
         ##
-        # The command awaiting approval on an `approval.request` event.
+        # The prompt the run has parked on the caller, on an
+        # `approval.request` or `clarify.request` event, wrapped in a
+        # {RunPrompt} built from this event's own fields. Pass it to
+        # {Resources::Runs#respond_approval} or
+        # {Resources::Runs#respond_clarify}. `nil` on every other event.
+        # @return [RunPrompt, nil]
+        #
+        def prompt
+          PROMPT_EVENTS.include?(event) ? RunPrompt.new(to_h) : nil
+        end
+
+        ##
+        # The prompt id, on an `approval.settled` or `clarify.settled` event
+        # (the answered prompt), and on the request events.
+        # @return [String, nil]
+        #
+        def prompt_id
+          self["prompt_id"]
+        end
+
+        ##
+        # The run's execution generation, on an `approval.settled` or
+        # `clarify.settled` event, and on the request events.
+        # @return [Integer, nil]
+        #
+        def execution_generation
+          self["execution_generation"]
+        end
+
+        ##
+        # Whether the steer was accepted, on a `run.steered` event. The server
+        # only ever sends `true`; `false` on any other event.
+        # @return [boolean]
+        #
+        def accepted?
+          !!self["accepted"]
+        end
+      end
+
+      ##
+      # A **prompt**: an approval or a clarify question that a live run has
+      # parked on the caller, waiting for an answer. One class for both kinds:
+      # {#kind} says which, and readers for the other kind return `nil`.
+      #
+      # Get one from {Run#pending_controls} (a poll) or {RunEvent#prompt} (an
+      # `approval.request` / `clarify.request` event), and answer it with
+      # {Resources::Runs#respond_approval} or
+      # {Resources::Runs#respond_clarify}. A caller that persisted only the
+      # ids can rebuild one:
+      #
+      #     prompt = HermesAgent::Client::Entities::RunPrompt.new(
+      #       {"prompt_id" => prompt_id, "execution_generation" => generation}
+      #     )
+      #
+      # Such a prompt has no {#kind}, so the respond methods skip their check
+      # that the prompt's kind matches the method.
+      #
+      # A pending approval moves the run to `waiting_for_approval`; a pending
+      # clarify leaves it `running`, so only {Run#pending_controls} (or the
+      # event stream) shows it.
+      #
+      class RunPrompt < Entity
+        ##
+        # The prompt kind: `"approval"` or `"clarify"`.
+        # @return [String, nil]
+        #
+        def kind
+          self["kind"]
+        end
+
+        ##
+        # Whether this is an approval prompt (a gated command).
+        # @return [boolean]
+        #
+        def approval?
+          kind == "approval"
+        end
+
+        ##
+        # Whether this is a clarify prompt (a question for the caller).
+        # @return [boolean]
+        #
+        def clarify?
+          kind == "clarify"
+        end
+
+        ##
+        # The prompt id, sent back as `request_id` when answering.
+        # @return [String, nil]
+        #
+        def prompt_id
+          self["prompt_id"]
+        end
+
+        ##
+        # The run's execution generation when the prompt was raised, sent back
+        # when answering. An answer for an older generation is refused.
+        # @return [Integer, nil]
+        #
+        def execution_generation
+          self["execution_generation"]
+        end
+
+        ##
+        # How long the server waits for an answer, in seconds. An unanswered
+        # approval fails closed (it is treated as denied). Optional.
+        # @return [Numeric, nil]
+        #
+        def timeout_s
+          self["timeout_s"]
+        end
+
+        ##
+        # The valid answers. For an approval, the choices to pass to
+        # {Resources::Runs#respond_approval}, e.g.
+        # `["once", "deny", "session", "always"]` (narrowed to
+        # `["once", "deny"]` when {#edit} is present). For a clarify, the
+        # suggested answers.
+        # @return [Array<String>, nil]
+        #
+        def choices
+          self["choices"]
+        end
+
+        ##
+        # The command awaiting approval, on an approval prompt.
         # @return [String, nil]
         #
         def command
@@ -588,8 +740,8 @@ module HermesAgent
         end
 
         ##
-        # A human-readable description of the gated command on an
-        # `approval.request` event.
+        # A human-readable description of the gated command, on an approval
+        # prompt, e.g. `"delete in root path"`.
         # @return [String, nil]
         #
         def description
@@ -597,36 +749,43 @@ module HermesAgent
         end
 
         ##
-        # The valid approval choices on an `approval.request` event (e.g.
-        # `["once", "deny", "session", "always"]`). Returns `nil` when the field
-        # is absent.
-        # @return [Array<String>, nil]
+        # The edit proposal on an approval prompt, passed through raw.
+        # Optional; when present, {#choices} narrows to `["once", "deny"]`.
+        # @return [Object, nil]
         #
-        def choices
-          self["choices"]
+        def edit
+          self["edit"]
+        end
+
+        ##
+        # The question, on a clarify prompt.
+        # @return [String, nil]
+        #
+        def question
+          self["question"]
+        end
+
+        ##
+        # Whether the clarify question allows several answers. `nil` on an
+        # approval prompt.
+        # @return [boolean, nil]
+        #
+        def multi_select?
+          self["multi_select"]
         end
       end
 
       ##
-      # The acknowledgement returned by responding to a run's pending approval
-      # ({Resources::Runs#respond_approval}): `{object:
-      # "hermes.run.approval_response", run_id, choice, resolved}`. The run then
-      # resumes (the gated tool executes on an approve, or is aborted on a
-      # deny — though a denied run still ends `completed`); observe the
-      # `approval.responded` and `tool.completed` frames on the event stream, or
-      # poll {Resources::Runs#get}, for the outcome.
+      # The acknowledgement of an answered prompt
+      # ({Resources::Runs#respond_approval}, {Resources::Runs#respond_clarify}):
+      # `{run_id, status, prompt_id}`. The run then resumes; the event stream
+      # shows an `approval.settled` / `clarify.settled` event, and for an
+      # approval a `tool.completed` (a denied command still lets the run end
+      # `completed`).
       #
-      class RunApprovalResponse < Entity
+      class RunPromptResponse < Entity
         ##
-        # The object type, `"hermes.run.approval_response"`.
-        # @return [String, nil]
-        #
-        def object
-          self["object"]
-        end
-
-        ##
-        # The id of the run whose approval was answered (`"run_…"`).
+        # The id of the run whose prompt was answered (`"run_…"`).
         # @return [String, nil]
         #
         def run_id
@@ -634,20 +793,103 @@ module HermesAgent
         end
 
         ##
-        # The choice that was submitted: `"once"`, `"session"`, `"always"`, or
-        # `"deny"`.
+        # The outcome: `"resolved"` or `"already_resolved"`.
         # @return [String, nil]
         #
-        def choice
-          self["choice"]
+        def status
+          self["status"]
         end
 
         ##
-        # The number of pending approvals resolved by the response.
+        # The id of the answered prompt.
+        # @return [String, nil]
+        #
+        def prompt_id
+          self["prompt_id"]
+        end
+
+        ##
+        # Whether this answer resolved the prompt.
+        # @return [boolean]
+        #
+        def resolved?
+          status == "resolved"
+        end
+
+        ##
+        # Whether the prompt was settled by something else (it timed out, or
+        # another answer won) between the server's pending check and this
+        # answer. Not an error, but this answer may not have taken effect.
+        # @return [boolean]
+        #
+        def already_resolved?
+          status == "already_resolved"
+        end
+      end
+
+      ##
+      # The receipt of settling a run whose status is `"unknown"`
+      # ({Resources::Runs#resolve_unknown}): the run's durable admission
+      # record after the resolution. Other receipt fields remain reachable via
+      # {#to_h}.
+      #
+      class RunUnknownResolution < Entity
+        ##
+        # The id of the resolved run (`"run_…"`).
+        # @return [String, nil]
+        #
+        def run_id
+          self["run_id"]
+        end
+
+        ##
+        # The id of the resolved admission.
+        # @return [String, nil]
+        #
+        def admission_id
+          self["admission_id"]
+        end
+
+        ##
+        # The **admission** status, not a run status: `"queued"`,
+        # `"started"`, `"unknown"`, or `"terminal"`.
+        # @return [String, nil]
+        #
+        def status
+          self["status"]
+        end
+
+        ##
+        # The admission's outcome: `"interrupted"`, or `"completed"` /
+        # `"failed"` when the server had captured the turn's result.
+        # @return [String, nil]
+        #
+        def outcome
+          self["outcome"]
+        end
+
+        ##
+        # The admission's execution generation.
         # @return [Integer, nil]
         #
-        def resolved
-          self["resolved"]
+        def execution_generation
+          self["execution_generation"]
+        end
+
+        ##
+        # The admission record's sequence number.
+        # @return [Integer, nil]
+        #
+        def sequence
+          self["sequence"]
+        end
+
+        ##
+        # The authority epoch the admission was recorded under.
+        # @return [Integer, nil]
+        #
+        def authority_epoch
+          self["authority_epoch"]
         end
       end
     end

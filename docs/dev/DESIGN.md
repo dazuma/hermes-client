@@ -34,6 +34,10 @@ wire reference (`hermes-api-server.md`) describes v0.23.
 
 ## Conventions
 
+Domain terms (**run**, **prompt**, **execution generation**, …) are defined in
+the repo-root [`GLOSSARY.md`](../../GLOSSARY.md); use them in code, YARD, and
+docs.
+
 ### Namespacing and file layout
 
 All classes nest under the `HermesAgent::Client` namespace, mirroring the
@@ -569,7 +573,12 @@ client.runs.get(run_id)                        # GET  /v1/runs/{id}       => Run
 client.runs.stream_events(run_id, after: nil, &block)
                                                # GET  /v1/runs/{id}/events[?last_seq=N] (SSE)
 client.runs.stop(run_id)                       # POST /v1/runs/{id}/stop  => Run
-client.runs.respond_approval(run_id, choice:)  # POST /v1/runs/{id}/approval
+client.runs.respond_approval(run_id, prompt, choice:)
+                                               # POST /v1/runs/{id}/approval => RunPromptResponse
+client.runs.respond_clarify(run_id, prompt, answer:)
+                                               # POST /v1/runs/{id}/clarify  => RunPromptResponse
+client.runs.steer(run_id, text)                # POST /v1/runs/{id}/steer    => true
+client.runs.resolve_unknown(run)               # POST /v1/runs/{id}/resolve-unknown => RunUnknownResolution
 ```
 
 Unlike chat/responses, a run is **server-side asynchronous**: `create` returns
@@ -595,7 +604,8 @@ the full approval-flow wire shapes are in
   `replayed` (`#replayed?`, `nil` on a poll), plus the header-sourced
   `#session_key`. The poll adds `admission_id`, `execution_generation`,
   `runtime` (→ `RunRuntime`, prefixed because `Capabilities` has an unrelated
-  `Runtime`), and, while a tool is active, `progress_at` / `tool`.
+  `Runtime`), `pending_controls` (→ `Array<RunPrompt>`; see Run controls),
+  and, while a tool is active, `progress_at` / `tool`.
   **`output` and `usage` are always present on a poll**: in progress, `output:
   ""` and `usage: {}` (a `RunUsage` whose readers are all `nil`); cancelled,
   `output: ""` with the tokens spent so far; failed, `output` is a
@@ -635,14 +645,81 @@ the full approval-flow wire shapes are in
   `text` was otherwise dropped with `reasoning.available`), and the
   `replay.truncated` readers. `error` (String, on `run.failed` /
   `run.interrupted`) and `error?` (the `tool.completed` boolean) split the
-  overloaded field by type.
-- **`respond_approval(run_id, choice:)`** answers a gated dangerous-command
-  request. There is one outstanding approval per run (keyed by `run_id`), so the
-  call needs only `run_id` + `choice` (`once`/`session`/`always`/`deny`). ⚠️
-  `always` writes a permanent server `command_allowlist` entry and `session`
-  auto-approves for the rest of the gateway session — prefer `once`/`deny` unless
-  those side effects are intended. (Gating is only active under
-  `approvals.mode: manual` with a non-container backend.)
+  overloaded field by type. The prompt events carry `prompt` (below);
+  `approval.settled` / `clarify.settled` carry `prompt_id` and
+  `execution_generation` (plain readers, also set on the request events); and
+  `run.steered` carries `accepted?` (strict, the server only sends `true`).
+  `RunEvent` has no `command` / `description` / `choices`: they live on
+  `RunPrompt`.
+
+**Run controls.** Every control method takes `run_id` explicitly (poll
+entries carry none, and the chat approval reuses the endpoint with a
+`chatcmpl` id). None takes an `idempotency_key:`, and none is retried after a
+transport failure (see Retries). Refusals raise `ConflictError` (`409`), and
+callers branch on `APIError#code`: there are no per-code subclasses. Wire
+shapes: [`hermes-api-server.md`](hermes-api-server.md) → Runs API › Approval
+workflow and Other run controls.
+
+- **`RunPrompt`** (in `run.rb`) is one entity for both kinds of **prompt**
+  (see `GLOSSARY.md`), on the `HealthCheck` union precedent: `kind`
+  (`"approval"`/`"clarify"`), strict `approval?` / `clarify?` derived from it,
+  `prompt_id`, `execution_generation`, optional `timeout_s`, and `choices`;
+  approval-only `command`, `description`, `edit` (raw passthrough; when present
+  `choices` narrows to `["once", "deny"]`); clarify-only `question` and nilable
+  `multi_select?`. A `pending_controls` entry and an `approval.request` /
+  `clarify.request` payload are the **same prompt dict** server-side, so both
+  wrap into it: `Run#pending_controls` (`[]` on a poll with nothing pending,
+  `nil` when absent) and `RunEvent#prompt` (built from the event's own hash on
+  the two request events, `nil` on every other). A pending **clarify** leaves
+  the run `running` (only a pending approval sets `waiting_for_approval`), so
+  callers look at `pending_controls`, not `status`. A caller that persisted
+  only the ids builds `RunPrompt.new({"prompt_id" => …, "execution_generation"
+  => …})`; it has no `kind`.
+- **`respond_approval(run_id, prompt, choice:)`** sends exactly `{request_id:
+  prompt.prompt_id, execution_generation: prompt.execution_generation,
+  choice:}`. `choice` is `once`/`session`/`always`/`deny`, and is **not**
+  validated against `prompt.choices` locally (the server's `400
+  invalid_params` → `BadRequestError`). ⚠️ `always` writes a permanent server
+  `command_allowlist` entry and `session` auto-approves for the rest of the
+  gateway session — prefer `once`/`deny` unless those side effects are
+  intended. (Gating is only active under `approvals.mode: manual` with a
+  non-container backend.) A deny still ends the run `completed`.
+- **`respond_clarify(run_id, prompt, answer:)`** sends exactly `{request_id,
+  execution_generation, answer}` to the unadvertised `/clarify` endpoint.
+  `answer` is a String even for `multi_select`; `""` skips the question.
+- **Kind guard:** both respond methods raise `ArgumentError`, with no request,
+  when `prompt.kind` is present and names the other kind (else the server
+  answers a misleading `409 approval_not_pending`). A kind-less prompt passes.
+  Both return **`RunPromptResponse`** (renamed from `RunApprovalResponse`):
+  `run_id`, `status`, `prompt_id`, and strict `resolved?` /
+  `already_resolved?` derived from `status`. `already_resolved` is a status,
+  never raised: the prompt settled some other way (timeout, another answer)
+  between the server's pending check and this answer, so the answer may not
+  have applied. It is **not** an idempotent replay: answering a prompt that
+  is already settled raises `approval_not_pending`. Codes: `stale_generation`
+  (the run is no longer executing that generation), `approval_not_pending`
+  (unknown, settled, or the other kind).
+- **`steer(run_id, text)`** sends `{input: text}` (the server also takes
+  `message`/`text`) and returns **`true`**, since the ack always says
+  `accepted: true` (the `jobs.delete` precedent; no entity). Codes:
+  `run_not_accepting_steer` (not `running`) and `steer_not_accepted` (409),
+  `invalid_steer_input` (400, blank text), `steer_failed` (500,
+  `ServerError`). Unconsumed steer text comes back as the terminal event's
+  `pending_steer`.
+- **`resolve_unknown(run)`** takes the **`Run` from `get`**, so the caller
+  resolves exactly the admission it observed in `unknown`, and sends exactly
+  `{admission_id, execution_generation}` read from it (and posts to its
+  `run_id`). An admission mismatch is `409 not_found`; a generation mismatch, or
+  an admission no longer `unknown`, is `409 stale_generation`; repeating a
+  successful resolution returns the same receipt. It returns
+  **`RunUnknownResolution`**: `run_id`, `admission_id`, `status` (the
+  **admission** status `queued`/`started`/`unknown`/`terminal`, not a run
+  status), `outcome`, `execution_generation`, `sequence`, `authority_epoch`;
+  the internal-looking `ref` stays in `#to_h`.
+- **Testing:** `respond_clarify` and `resolve_unknown` are unit-only (clarify
+  can't be triggered reliably; `unknown` needs a gateway restart mid-run).
+  Integration covers deny (polled and from inside a `stream_events` block),
+  steer (held open by a `sleep` tool call), and the opt-in approve path.
 
 ### `client.jobs` — Jobs API (scheduled background work, under `/api/jobs`)
 
