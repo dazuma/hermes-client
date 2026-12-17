@@ -29,6 +29,96 @@ module HermesAgent
         def content
           self["content"]
         end
+
+        ##
+        # The model's reasoning for the turn, when the model or provider emits
+        # any; `nil` otherwise. On a non-streaming completion this is the
+        # turn's reasoning parts joined with `"\n\n"`. On a completion
+        # assembled from a stream ({ChatCompletion.from_chunks}) it is the
+        # concatenated reasoning deltas, which may lack those separators.
+        # @return [String, nil]
+        #
+        def reasoning_content
+          self["reasoning_content"]
+        end
+      end
+
+      ##
+      # The outcome of a chat turn that did not complete cleanly: the
+      # top-level `hermes` object of a {ChatCompletion} (or of the final
+      # {ChatCompletionChunk} of a stream). The object is present only when
+      # the turn was partial or failed; a clean turn has none.
+      #
+      # A partial or failed turn is reported here rather than raised, because
+      # it often still carries usable text (e.g. the agent's wrap-up after it
+      # ran out of its iteration budget).
+      #
+      class ChatOutcome < Entity
+        ##
+        # Whether the turn completed.
+        # @return [boolean]
+        #
+        def completed?
+          !!self["completed"]
+        end
+
+        ##
+        # Whether the turn produced only part of its answer.
+        # @return [boolean]
+        #
+        def partial?
+          !!self["partial"]
+        end
+
+        ##
+        # Whether the turn failed.
+        # @return [boolean]
+        #
+        def failed?
+          !!self["failed"]
+        end
+
+        ##
+        # The error text, which may be an empty string.
+        # @return [String, nil]
+        #
+        def error
+          self["error"]
+        end
+
+        ##
+        # Why the turn did not complete: `"agent_error"` (the agent raised),
+        # `"output_truncated"` (the model's output was cut off), or
+        # `"iteration_budget_exhausted"` (the agent ran out of iterations).
+        # @return [String, nil]
+        #
+        def error_code
+          self["error_code"]
+        end
+      end
+
+      ##
+      # The `error` object a streamed chat turn carries on its final chunk
+      # when the turn failed with an error message ({ChatCompletionChunk#error},
+      # and {ChatCompletion#error} on the assembled completion).
+      #
+      class ChatStreamError < Entity
+        ##
+        # The error message.
+        # @return [String, nil]
+        #
+        def message
+          self["message"]
+        end
+
+        ##
+        # The error type: the server-side exception class name, or
+        # `"agent_error"`.
+        # @return [String, nil]
+        #
+        def type
+          self["type"]
+        end
       end
 
       ##
@@ -74,7 +164,12 @@ module HermesAgent
         end
 
         ##
-        # Why generation stopped, e.g. `"stop"`.
+        # Why generation stopped: `"stop"` (the turn completed), `"length"`
+        # (the output was truncated or the agent's iteration budget ran out),
+        # `"error"` (the turn failed), or `"cancelled"` (the turn was
+        # cancelled). For anything but `"stop"`, check
+        # {ChatCompletion#hermes} (and, on a streamed completion,
+        # {ChatCompletion#error}) for details.
         # @return [String, nil]
         #
         def finish_reason
@@ -143,6 +238,16 @@ module HermesAgent
         end
 
         ##
+        # The incremental reasoning carried by this chunk — the first choice's
+        # `delta.reasoning_content`. `nil` on chunks that carry no reasoning.
+        # Reasoning arrives on its own chunks, apart from {#delta}.
+        # @return [String, nil]
+        #
+        def reasoning_delta
+          first_delta["reasoning_content"]
+        end
+
+        ##
         # The author role, present on the opening chunk — the first choice's
         # `delta.role`.
         # @return [String, nil]
@@ -168,6 +273,28 @@ module HermesAgent
         def usage
           raw = self["usage"]
           raw.is_a?(::Hash) ? ChatUsage.new(raw) : nil
+        end
+
+        ##
+        # The turn's outcome, present on the final chunk when the turn did not
+        # complete cleanly, wrapped in a {ChatOutcome}. Returns `nil` when
+        # absent.
+        # @return [ChatOutcome, nil]
+        #
+        def hermes
+          raw = self["hermes"]
+          raw.is_a?(::Hash) ? ChatOutcome.new(raw) : nil
+        end
+
+        ##
+        # The turn's error, present on the final chunk when the turn failed
+        # with an error message, wrapped in a {ChatStreamError}. Returns `nil`
+        # when absent.
+        # @return [ChatStreamError, nil]
+        #
+        def error
+          raw = self["error"]
+          raw.is_a?(::Hash) ? ChatStreamError.new(raw) : nil
         end
 
         private
@@ -359,6 +486,18 @@ module HermesAgent
         # {ChatApprovalRequest}, {StreamStatus}) are ignored, so the assembled
         # text holds only the assistant's reply.
         #
+        # Reasoning deltas ({ChatCompletionChunk#reasoning_delta}) are
+        # concatenated, with no separator, into the message's
+        # `reasoning_content` (omitted when there are none). Streamed
+        # reasoning arrives as raw bursts, so it may lack the `"\n\n"`
+        # separators a non-streaming completion's reasoning has. The last
+        # chunk-level `hermes` and `error` objects are copied onto the top
+        # level of the assembled payload (omitted when absent), so
+        # {ChatCompletion#hermes}, {ChatCompletion#error}, and {#to_h} carry
+        # them. A mid-stream crash ends with a bare `finish_reason: "error"`
+        # chunk, which yields that finish reason with {ChatCompletion#hermes}
+        # and {ChatCompletion#error} both `nil`.
+        #
         # @param events [Array<Entity>] The streamed events, in order; only
         #     {ChatCompletionChunk}s contribute to the result.
         # @param session_id [String, nil] The session id from the response
@@ -370,26 +509,31 @@ module HermesAgent
         def self.from_chunks(events, session_id: nil, session_key: nil)
           chunks = events.select { |event| event.is_a?(ChatCompletionChunk) }
           first = chunks.empty? ? {} : chunks.first.to_h
-          content = +""
-          role = nil
-          finish_reason = nil
-          usage = nil
-          chunks.each do |chunk|
-            role ||= chunk.role
-            content << chunk.delta if chunk.delta
-            finish_reason = chunk.finish_reason if chunk.finish_reason
-            usage = chunk["usage"] if chunk["usage"]
+          payload = {"id" => first["id"], "object" => "chat.completion",
+                     "created" => first["created"], "model" => first["model"],
+                     "choices" => [assemble_choice(chunks)],
+                     "usage" => chunks.filter_map { |chunk| chunk["usage"] }.last}
+          ["hermes", "error"].each do |key|
+            raw = chunks.map { |chunk| chunk[key] }.grep(::Hash).last
+            payload[key] = raw if raw
           end
-          new(
-            {"id" => first["id"], "object" => "chat.completion",
-             "created" => first["created"], "model" => first["model"],
-             "choices" => [{"index" => 0,
-                            "message" => {"role" => role, "content" => content},
-                            "finish_reason" => finish_reason}],
-             "usage" => usage},
-            session_id: session_id, session_key: session_key
-          )
+          new(payload, session_id: session_id, session_key: session_key)
         end
+
+        ##
+        # Assemble the single choice of a streamed turn from its chunks.
+        #
+        # @param chunks [Array<ChatCompletionChunk>] The turn's chunks, in order.
+        # @return [Hash] The choice payload.
+        #
+        # @private
+        def self.assemble_choice(chunks)
+          message = {"role" => chunks.filter_map(&:role).first, "content" => chunks.filter_map(&:delta).join}
+          reasoning = chunks.filter_map(&:reasoning_delta)
+          message["reasoning_content"] = reasoning.join unless reasoning.empty?
+          {"index" => 0, "message" => message, "finish_reason" => chunks.filter_map(&:finish_reason).last}
+        end
+        private_class_method :assemble_choice
 
         ##
         # The completion id, e.g. `"chatcmpl-…"`.
@@ -443,6 +587,31 @@ module HermesAgent
         def usage
           raw = self["usage"]
           raw.is_a?(::Hash) ? ChatUsage.new(raw) : nil
+        end
+
+        ##
+        # The turn's outcome, wrapped in a {ChatOutcome}: present only when
+        # the turn did not complete cleanly (a partial or failed turn), and
+        # `nil` on a clean turn. This is the source of truth for partial and
+        # failed turns, streamed or not; such a turn is returned, not raised.
+        # @return [ChatOutcome, nil]
+        #
+        def hermes
+          raw = self["hermes"]
+          raw.is_a?(::Hash) ? ChatOutcome.new(raw) : nil
+        end
+
+        ##
+        # The turn's error, wrapped in a {ChatStreamError}. Only a completion
+        # assembled from a stream ({from_chunks}) ever has one, copied from the
+        # stream's final chunk; a non-streaming completion carries its error
+        # text in {#hermes} ({ChatOutcome#error}) instead. Returns `nil` when
+        # absent.
+        # @return [ChatStreamError, nil]
+        #
+        def error
+          raw = self["error"]
+          raw.is_a?(::Hash) ? ChatStreamError.new(raw) : nil
         end
       end
     end

@@ -221,29 +221,33 @@ module HermesAgent
           # @raise [ConflictError] If the chunk is the in-band key conflict.
           #
           def new(data)
-            raise_on_key_conflict(data)
-            Entities::ChatCompletionChunk.new(data)
+            chunk = Entities::ChatCompletionChunk.new(data)
+            raise_on_key_conflict(chunk)
+            chunk
           end
 
           private
 
           ##
-          # Raise {ConflictError} if the chunk's `error` is an
-          # `AuthorityRefusal`. Its `code` is filled from the message (the
+          # Raise {ConflictError} if the chunk's {Entities::ChatCompletionChunk#error}
+          # is an `AuthorityRefusal`. Its `code` is filled from the message (the
           # server's convention: the message is the code, e.g.
           # `admission_conflict`), its `status` is the stream's real `200`, and
-          # its `body` is the chunk as JSON.
+          # its `body` is the chunk as JSON. Any other in-band error is left on
+          # the chunk, not raised.
           #
-          # @param data [Hash] The parsed chunk.
+          # @param chunk [Entities::ChatCompletionChunk] The parsed chunk.
           # @return [void]
           #
-          def raise_on_key_conflict(data)
-            error = data["error"] if data.is_a?(::Hash)
-            return unless error.is_a?(::Hash) && error["type"] == AUTHORITY_REFUSAL
+          def raise_on_key_conflict(chunk)
+            return unless chunk.to_h.is_a?(::Hash)
 
-            message = error["message"]
-            raise ConflictError.new(message, status: 200, body: ::JSON.generate(data), headers: @headers,
-                                             error: error.merge("code" => message))
+            error = chunk.error
+            return unless error&.type == AUTHORITY_REFUSAL
+
+            message = error.message
+            raise ConflictError.new(message, status: 200, body: ::JSON.generate(chunk.to_h), headers: @headers,
+                                             error: error.to_h.merge("code" => message))
           end
         end
       end

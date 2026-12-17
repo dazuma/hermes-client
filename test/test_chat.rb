@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "helper"
+require "webmock"
 
 describe ::HermesAgent::Client::Entities::ChatMessage do
   it "reads the role and content" do
@@ -9,10 +10,55 @@ describe ::HermesAgent::Client::Entities::ChatMessage do
     assert_equal("Hi there.", message.content)
   end
 
+  it "reads the reasoning_content" do
+    message = ::HermesAgent::Client::Entities::ChatMessage.new(
+      "role" => "assistant", "content" => "42", "reasoning_content" => "Thinking.\n\nDone."
+    )
+    assert_equal("Thinking.\n\nDone.", message.reasoning_content)
+  end
+
   it "returns nil for fields when absent" do
     message = ::HermesAgent::Client::Entities::ChatMessage.new({})
     assert_nil(message.role)
     assert_nil(message.content)
+    assert_nil(message.reasoning_content)
+  end
+end
+
+describe ::HermesAgent::Client::Entities::ChatOutcome do
+  it "reads the flags, error, and error_code" do
+    outcome = ::HermesAgent::Client::Entities::ChatOutcome.new(
+      "completed" => false, "partial" => true, "failed" => false,
+      "error" => "Output truncated", "error_code" => "output_truncated"
+    )
+    assert_equal(false, outcome.completed?)
+    assert_equal(true, outcome.partial?)
+    assert_equal(false, outcome.failed?)
+    assert_equal("Output truncated", outcome.error)
+    assert_equal("output_truncated", outcome.error_code)
+  end
+
+  it "returns false for the flags and nil for the strings when absent" do
+    outcome = ::HermesAgent::Client::Entities::ChatOutcome.new({})
+    assert_equal(false, outcome.completed?)
+    assert_equal(false, outcome.partial?)
+    assert_equal(false, outcome.failed?)
+    assert_nil(outcome.error)
+    assert_nil(outcome.error_code)
+  end
+end
+
+describe ::HermesAgent::Client::Entities::ChatStreamError do
+  it "reads the message and type" do
+    error = ::HermesAgent::Client::Entities::ChatStreamError.new("message" => "boom", "type" => "agent_error")
+    assert_equal("boom", error.message)
+    assert_equal("agent_error", error.type)
+  end
+
+  it "returns nil for fields when absent" do
+    error = ::HermesAgent::Client::Entities::ChatStreamError.new({})
+    assert_nil(error.message)
+    assert_nil(error.type)
   end
 end
 
@@ -109,6 +155,20 @@ describe ::HermesAgent::Client::Entities::ChatCompletion do
     assert_nil(completion.model)
     assert_nil(completion.choices)
     assert_nil(completion.usage)
+    assert_nil(completion.hermes)
+    assert_nil(completion.error)
+  end
+
+  it "wraps the hermes outcome and the stream error" do
+    completion = ::HermesAgent::Client::Entities::ChatCompletion.new(
+      payload.merge("hermes" => {"completed" => false, "partial" => false, "failed" => true,
+                                 "error" => "boom", "error_code" => "agent_error"},
+                    "error" => {"message" => "boom", "type" => "agent_error"})
+    )
+    assert_instance_of(::HermesAgent::Client::Entities::ChatOutcome, completion.hermes)
+    assert_equal(true, completion.hermes.failed?)
+    assert_instance_of(::HermesAgent::Client::Entities::ChatStreamError, completion.error)
+    assert_equal("agent_error", completion.error.type)
   end
 end
 
@@ -195,13 +255,38 @@ describe ::HermesAgent::Client::Entities::ChatCompletionChunk do
     assert_equal(3, chunk.usage.total_tokens)
   end
 
+  it "exposes the reasoning delta separately from the content delta" do
+    chunk = ::HermesAgent::Client::Entities::ChatCompletionChunk.new(
+      "choices" => [{"index" => 0, "delta" => {"reasoning_content" => "Hmm"}, "finish_reason" => nil}]
+    )
+    assert_equal("Hmm", chunk.reasoning_delta)
+    assert_nil(chunk.delta)
+  end
+
+  it "wraps the hermes outcome and error on a failed final chunk" do
+    chunk = ::HermesAgent::Client::Entities::ChatCompletionChunk.new(
+      "choices" => [{"index" => 0, "delta" => {}, "finish_reason" => "error"}],
+      "error" => {"message" => "boom", "type" => "agent_error"},
+      "hermes" => {"completed" => false, "partial" => true, "failed" => true,
+                   "error" => "boom", "error_code" => "agent_error"}
+    )
+    assert_instance_of(::HermesAgent::Client::Entities::ChatOutcome, chunk.hermes)
+    assert_equal(true, chunk.hermes.partial?)
+    assert_equal("agent_error", chunk.hermes.error_code)
+    assert_instance_of(::HermesAgent::Client::Entities::ChatStreamError, chunk.error)
+    assert_equal("boom", chunk.error.message)
+  end
+
   it "returns nil for fields when absent" do
     chunk = ::HermesAgent::Client::Entities::ChatCompletionChunk.new({})
     assert_nil(chunk.id)
     assert_nil(chunk.delta)
+    assert_nil(chunk.reasoning_delta)
     assert_nil(chunk.role)
     assert_nil(chunk.finish_reason)
     assert_nil(chunk.usage)
+    assert_nil(chunk.hermes)
+    assert_nil(chunk.error)
   end
 end
 
@@ -389,6 +474,47 @@ describe "ChatCompletion.from_chunks" do
     assert_equal("assistant", completion.choices.first.message.role)
     assert_equal("Hi", completion.choices.first.message.content)
   end
+
+  it "omits reasoning_content, hermes, and error on a clean turn without reasoning" do
+    completion = ::HermesAgent::Client::Entities::ChatCompletion.from_chunks(chunks)
+    refute(completion.to_h["choices"].first["message"].key?("reasoning_content"))
+    refute(completion.to_h.key?("hermes"))
+    refute(completion.to_h.key?("error"))
+    assert_nil(completion.choices.first.message.reasoning_content)
+    assert_nil(completion.hermes)
+    assert_nil(completion.error)
+  end
+
+  it "concatenates the reasoning deltas, without a separator, apart from the content" do
+    reasoning = [
+      {"choices" => [{"index" => 0, "delta" => {"role" => "assistant"}}]},
+      {"choices" => [{"index" => 0, "delta" => {"reasoning_content" => "Let me "}}]},
+      {"choices" => [{"index" => 0, "delta" => {"reasoning_content" => "think."}}]},
+      {"choices" => [{"index" => 0, "delta" => {"content" => "42"}, "finish_reason" => "stop"}]},
+    ].map { |hash| ::HermesAgent::Client::Entities::ChatCompletionChunk.new(hash) }
+    message = ::HermesAgent::Client::Entities::ChatCompletion.from_chunks(reasoning).choices.first.message
+    assert_equal("Let me think.", message.reasoning_content)
+    assert_equal("42", message.content)
+  end
+
+  it "copies the last chunk-level hermes and error onto the assembled completion" do
+    hermes = {"completed" => false, "partial" => true, "failed" => true, "error" => "boom",
+              "error_code" => "agent_error"}
+    error = {"message" => "boom", "type" => "agent_error"}
+    failed = chunks.first(2) + [
+      ::HermesAgent::Client::Entities::ChatCompletionChunk.new(
+        "choices" => [{"index" => 0, "delta" => {}, "finish_reason" => "error"}],
+        "error" => error, "hermes" => hermes
+      ),
+    ]
+    completion = ::HermesAgent::Client::Entities::ChatCompletion.from_chunks(failed)
+    assert_equal(hermes, completion.to_h["hermes"])
+    assert_equal(error, completion.to_h["error"])
+    assert_equal(true, completion.hermes.partial?)
+    assert_equal("agent_error", completion.error.type)
+    assert_equal("error", completion.choices.first.finish_reason)
+    assert_equal("Hello", completion.choices.first.message.content)
+  end
 end
 
 describe ::HermesAgent::Client::Resources::Chat do
@@ -451,6 +577,67 @@ describe ::HermesAgent::Client::Resources::Chat do
     )
     assert_equal("sid-1", transport.requested_headers["X-Hermes-Session-ID"])
     assert_equal("abc-123", transport.requested_headers["Idempotency-Key"])
+  end
+
+  it "returns a soft partial with its hermes outcome rather than raising" do
+    partial = ::HermesAgent::Tests::FakeTransport.new(
+      "object" => "chat.completion",
+      "choices" => [{"index" => 0, "message" => {"role" => "assistant", "content" => "Partial answer"},
+                     "finish_reason" => "length"}],
+      "hermes" => {"completed" => false, "partial" => true, "failed" => false,
+                   "error" => "", "error_code" => "output_truncated"}
+    )
+    completion = ::HermesAgent::Client::Resources::Chat.new(partial).create(messages: messages)
+    assert_equal("length", completion.choices.first.finish_reason)
+    assert_equal("Partial answer", completion.choices.first.message.content)
+    assert_equal(true, completion.hermes.partial?)
+    assert_equal(false, completion.hermes.completed?)
+    assert_equal("output_truncated", completion.hermes.error_code)
+    assert_nil(completion.error)
+  end
+
+  it "leaves hermes and error nil on a clean completion and reads reasoning_content" do
+    clean = ::HermesAgent::Tests::FakeTransport.new(
+      "object" => "chat.completion",
+      "choices" => [{"index" => 0, "finish_reason" => "stop",
+                     "message" => {"role" => "assistant", "content" => "42", "reasoning_content" => "A\n\nB"}}]
+    )
+    completion = ::HermesAgent::Client::Resources::Chat.new(clean).create(messages: messages)
+    assert_nil(completion.hermes)
+    assert_nil(completion.error)
+    assert_equal("A\n\nB", completion.choices.first.message.reasoning_content)
+  end
+end
+
+describe "Resources::Chat#create agent_incomplete" do
+  include ::WebMock::API
+
+  before do
+    ::WebMock.enable!
+    ::WebMock.disable_net_connect!
+  end
+
+  after do
+    ::WebMock.reset!
+    ::WebMock.disable!
+  end
+
+  let(:url) { "https://example.test/v1/chat/completions" }
+  let(:body) do
+    '{"error":{"message":"Agent did not complete","type":"server_error","code":"agent_incomplete",' \
+      '"hermes":{"completed":false,"partial":true,"failed":false}}}'
+  end
+
+  it "raises ServerError with code agent_incomplete on a 502 and does not retry it" do
+    stub_request(:post, url).to_return(status: 502, body: body)
+    client = ::HermesAgent::Client.new(base_url: "https://example.test", max_retries: 2)
+    error = assert_raises(::HermesAgent::Client::ServerError) do
+      client.chat.create(messages: [{role: "user", content: "hi"}], idempotency_key: "k1")
+    end
+    assert_equal(502, error.status)
+    assert_equal("agent_incomplete", error.code)
+    assert_equal(true, error.error["hermes"]["partial"])
+    assert_requested(:post, url, times: 1)
   end
 end
 
@@ -597,6 +784,55 @@ describe "Resources::Chat#stream_create idempotency" do
       messages: messages, idempotency_key: "abc-123"
     ).result
     assert_equal("Hi", completion.choices.first.message.content)
+  end
+end
+
+describe "Resources::Chat#stream_create reasoning and in-band failure" do
+  let(:frames) do
+    [
+      "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n",
+      "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Weighing \"},\"finish_reason\":null}]}\n\n",
+      "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"options.\"},\"finish_reason\":null}]}\n\n",
+      "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"So far: \"},\"finish_reason\":null}]}\n\n",
+      "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]," \
+      "\"error\":{\"message\":\"provider died\",\"type\":\"agent_error\"}," \
+      "\"hermes\":{\"completed\":false,\"partial\":true,\"failed\":true,\"error\":\"provider died\"," \
+      "\"error_code\":\"agent_error\"}}\n\n",
+      "data: [DONE]\n\n",
+    ]
+  end
+  let(:messages) { [{role: "user", content: "hello"}] }
+
+  it "returns the partial turn with reasoning, error, and hermes rather than raising" do
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, frames)
+    reasoning = []
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages) do |event|
+      reasoning << event.reasoning_delta if event.reasoning_delta
+    end
+    assert_equal(["Weighing ", "options."], reasoning)
+    choice = completion.choices.first
+    assert_equal("Weighing options.", choice.message.reasoning_content)
+    assert_equal("So far: ", choice.message.content)
+    assert_equal("error", choice.finish_reason)
+    assert_equal("provider died", completion.error.message)
+    assert_equal("agent_error", completion.error.type)
+    assert_equal(true, completion.hermes.failed?)
+    assert_equal("agent_error", completion.hermes.error_code)
+  end
+
+  it "leaves error and hermes nil after a bare finish_reason error chunk" do
+    bare = "data: {\"object\":\"chat.completion.chunk\"," \
+           "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]}\n\n"
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, frames.first(4) + [bare, "data: [DONE]\n\n"])
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    assert_equal("error", completion.choices.first.finish_reason)
+    assert_nil(completion.error)
+    assert_nil(completion.hermes)
   end
 end
 
