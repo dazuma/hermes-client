@@ -20,14 +20,20 @@ module HermesAgent
     #
     # The connection is **persistent and scoped to the transport instance**: a
     # single keep-alive `HTTP::Session`, built lazily on first use, is reused
-    # across every request so the TCP/TLS handshake happens once rather than per
-    # call. The `http` gem transparently reopens the connection when it has been
-    # closed by the server, has exceeded its keep-alive lifetime, or a prior
-    # request failed (timeout or socket error), so callers never manage the
-    # connection lifecycle. Because the session is per-instance and holds live
-    # connection state, a transport — like the {Client} that owns it — is **not
-    # thread-safe**; multithreaded callers should use a separate client per
-    # thread.
+    # across every non-streaming request so the TCP/TLS handshake happens once
+    # rather than per call. Each stream ({#stream_post}, {#stream_get}) gets its
+    # own dedicated, non-persistent connection instead, so control calls can be
+    # made on the same client while a stream is open (for example, answering an
+    # approval from inside a stream block). Sharing the session would deadlock:
+    # a request on a connection whose previous response is still unread makes
+    # the `http` gem drain that response first, and an SSE body ends only when
+    # the stream does. The `http` gem transparently reopens the persistent
+    # connection when it has been closed by the server, has exceeded its
+    # keep-alive lifetime, or a prior request failed (timeout or socket error),
+    # so callers never manage the connection lifecycle. Because the session is
+    # per-instance and holds live connection state, a transport — like the
+    # {Client} that owns it — is **not thread-safe**; multithreaded callers
+    # should use a separate client per thread.
     #
     # @private
     class Transport
@@ -119,7 +125,8 @@ module HermesAgent
 
       ##
       # Open a streaming POST and return its live response body for an SSE
-      # consumer ({Stream}). The response status is checked up front, so an
+      # consumer ({Stream}), on a dedicated connection of its own (see the class
+      # docs). The response status is checked up front, so an
       # error response raises before any streaming begins; on success the body
       # is returned unread so it can be consumed incrementally.
       #
@@ -133,7 +140,7 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def stream_post(path, body, headers: nil)
-        response = map_request_errors { session.post(url_for(path), json: body, headers: headers) }
+        response = map_request_errors { stream_client.post(url_for(path), json: body, headers: headers) }
         unless response.status.success?
           raise APIError.from_response(status: response.code, body: response.body.to_s,
                                        headers: normalize_headers(response.headers))
@@ -143,7 +150,8 @@ module HermesAgent
 
       ##
       # Open a streaming GET and return its live response body for an SSE
-      # consumer ({Stream}). Like {#stream_post}, the status is checked up front
+      # consumer ({Stream}), on a dedicated connection of its own. Like
+      # {#stream_post}, the status is checked up front
       # so an error response raises before any streaming begins; on success the
       # body is returned unread for incremental consumption. The response
       # headers are not surfaced (this is the streaming counterpart of {#get},
@@ -155,7 +163,7 @@ module HermesAgent
       # @raise [APIError] If the server returns a non-2xx response.
       #
       def stream_get(path)
-        response = map_request_errors { session.get(url_for(path)) }
+        response = map_request_errors { stream_client.get(url_for(path)) }
         unless response.status.success?
           raise APIError.from_response(status: response.code, body: response.body.to_s,
                                        headers: normalize_headers(response.headers))
@@ -178,12 +186,18 @@ module HermesAgent
       # the exception is raised when the failing read is reached. Keeps {Stream}
       # HTTP-agnostic — it only ever sees mapped errors.
       #
+      # The stream's dedicated connection is closed when iteration ends for any
+      # reason (the body is fully read, a read fails, or the consumer stops
+      # early with `break`) rather than lingering until garbage collection.
+      #
       # @param body [#each] The live response body, yielding String chunks.
       # @return [Enumerator] The same chunks, with mid-stream failures mapped.
       #
       def map_stream_errors(body)
         ::Enumerator.new do |yielder|
           map_request_errors { body.each { |chunk| yielder << chunk } }
+        ensure
+          body.connection&.close if body.respond_to?(:connection)
         end
       end
 
@@ -212,23 +226,47 @@ module HermesAgent
       # keep-alive timeout before reopening it; per-request headers are merged
       # over the defaults at the call site via the request's `headers:` option.
       # Scoped to (and pinned to the origin of) this transport instance; not
-      # thread-safe.
+      # thread-safe. Used for every request except streams (see
+      # {#stream_client}).
       #
       # @return [HTTP::Session] The persistent, auth- and timeout-configured
       #     session.
       #
       def session
-        @session ||=
-          begin
-            result = ::HTTP.persistent(@config.base_url, timeout: @config.keep_alive_timeout)
-                           .headers(default_headers)
-            # Pass only the timeouts that are set: the `http` gem rejects a nil
-            # value for any operation rather than treating it as "no limit".
-            timeouts = {read: @config.read_timeout, connect: @config.open_timeout,
-                        write: @config.write_timeout}.compact
-            result = result.timeout(timeouts) unless timeouts.empty?
-            result
-          end
+        @session ||= configure_client(::HTTP.persistent(@config.base_url, timeout: @config.keep_alive_timeout))
+      end
+
+      ##
+      # A fresh, non-persistent `http` client for a single stream, carrying the
+      # same default headers and timeouts as {#session}. Built anew for every
+      # stream so that a stream never holds the persistent session's
+      # connection: requests made while the stream body is still unread go out
+      # on the session without first having to drain the stream (see the class
+      # docs).
+      #
+      # @return [HTTP::Session] A non-persistent, auth- and timeout-configured
+      #     client.
+      #
+      def stream_client
+        configure_client(::HTTP)
+      end
+
+      ##
+      # Apply the default headers and the configured timeouts to an `http`
+      # client.
+      #
+      # @param client [HTTP::Chainable] The client (or the `HTTP` module
+      #     itself) to configure.
+      # @return [HTTP::Session] The configured client.
+      #
+      def configure_client(client)
+        result = client.headers(default_headers)
+        # Pass only the timeouts that are set: the `http` gem rejects a nil
+        # value for any operation rather than treating it as "no limit".
+        timeouts = {read: @config.read_timeout, connect: @config.open_timeout,
+                    write: @config.write_timeout}.compact
+        result = result.timeout(timeouts) unless timeouts.empty?
+        result
       end
 
       ##
