@@ -63,9 +63,11 @@ lib/hermes_agent/client/
 
 - Request parameters are passed as **keyword arguments** using snake_case
   Ruby names, serialized to the JSON field names the server expects.
-- Because the field set is not fully known, each request method also accepts an
-  open `**extra` (merged into the request body) so callers can pass fields we
-  have not yet modeled without waiting on a gem release.
+- Because the field set is not fully known, each body-building create/update
+  method (chat, Responses and runs `create` / `stream_create`, the
+  `Conversation` verbs, jobs `create` / `update`) also accepts an open
+  `**extra` (merged into the request body) so callers can pass fields we have
+  not yet modeled without waiting on a gem release.
 - Optional parameters are **omitted from the body when `nil`**, so the server
   applies its own default.
 - `model:`, `provider:`, and `model_options:` are explicit keywords on
@@ -514,9 +516,9 @@ rate_limit_exceeded` with `Retry-After: 1`, other session-authority `503`s with
 
 ## Resource API
 
-Method signatures below are the intended high-level surface; exact body/field
-lists are filled in as we map them. `**extra` is omitted for brevity but
-present on every request method.
+Method signatures below match the implementation. `**extra` is omitted for
+brevity; it is accepted on the body-building create/update methods (see
+Request parameters).
 
 ### `client.chat` — Chat Completions (`POST /v1/chat/completions`, stateless)
 
@@ -833,7 +835,7 @@ workflow and Other run controls.
 ### `client.jobs` — Jobs API (scheduled background work, under `/api/jobs`)
 
 ```ruby
-client.jobs.list                              # GET    /api/jobs          => [Job]
+client.jobs.list(include_disabled: false)     # GET    /api/jobs          => [Job]
 client.jobs.create(name:, schedule:,          # POST   /api/jobs          => Job
                    prompt: nil, repeat: nil, deliver: nil, skills: nil,
                    timezone: nil, paused: nil, paused_reason: nil)

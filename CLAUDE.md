@@ -9,8 +9,8 @@ v0.23**, the minimum supported server (verified against v0.23.6). All planned
 resources are implemented: `health`, `capabilities`, `models`, `chat`,
 `responses`, `runs`, and `jobs`, with streaming where the server offers it.
 They include the v0.23 additions: run controls (approval, clarify, steer,
-resolve-unknown), run event-stream resume, `Idempotency-Key` coverage on every
-create-type request, and automatic retry. Tooling, packaging, and CI are set
+resolve-unknown), run event-stream resume, `Idempotency-Key` on the chat,
+Responses, and runs creates (streaming included), and automatic retry. Tooling, packaging, and CI are set
 up.
 
 The new v0.23 resource groups (`/api/sessions*`, `/v1/skills`,
@@ -151,14 +151,14 @@ toys gateway stop
 This client wraps the [Hermes API Server](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server).
 Key facts the client must accommodate:
 
-- **Base URL / auth:** defaults to `http://127.0.0.1:8642/v1`. Bearer token auth via the `Authorization` header; the server reads its key from `API_SERVER_KEY`.
+- **Base URL / auth:** defaults to `http://127.0.0.1:8642` (the host root; resources add their own `/v1`, `/api/jobs`, or `/health` prefix). Bearer token auth via the `Authorization` header; the server reads its key from `API_SERVER_KEY`.
 - **Endpoints:**
   - `POST /v1/chat/completions` — OpenAI-compatible chat (messages array, inline images via `image_url`).
   - `POST /v1/responses` — Responses API with server-side conversation persistence; chain turns via `previous_response_id` or a named `conversation`.
   - `POST /v1/runs` — long-form streaming runs; returns a `run_id` for progress tracking (poll, resumable event stream, and run controls: stop, approval, clarify, steer, resolve-unknown).
   - `GET /v1/models`, `GET /v1/capabilities` — discovery (advertised models, feature support).
   - `/api/jobs` — scheduled jobs; `/health`, `/health/detailed` — health (root paths, no `/v1`).
-- **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over a dedicated per-stream `http` connection. Chat completions emit named `hermes.tool.progress`, `hermes.status`, and `approval.request` frames alongside the chunks; the Responses API uses OpenAI-style event types (`function_call`, `function_call_output`, etc.).
+- **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over a dedicated per-stream `http` connection. Chat completions emit named `hermes.tool.progress`, `hermes.status`, and `approval.request` frames alongside the chunks; the Responses API uses OpenAI-style `response.*` events (output items include `function_call` / `function_call_output` / `reasoning`), plus a `hermes.status` notice frame.
 
 ## Agent skills
 
