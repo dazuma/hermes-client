@@ -62,10 +62,18 @@ lib/hermes_agent/client/
 - Because the field set is not fully known, each request method also accepts an
   open `**extra` (merged into the request body) so callers can pass fields we
   have not yet modeled without waiting on a gem release.
-- `model:` is **omitted altogether**. The server ignores it — the actual LLM is
-  configured server-side — so the client does not expose a `model:` parameter
-  and never sends a `model` field. (Callers who really want to send one can
-  still pass it through `**extra`.)
+- Optional parameters are **omitted from the body when `nil`**, so the server
+  applies its own default.
+- `model:`, `provider:`, and `model_options:` are explicit keywords on
+  `chat.create` / `chat.stream_create`, `responses.create` /
+  `responses.stream_create`, `runs.create`, and the `Conversation` verbs.
+  `model` selects a configured `model_routes` alias (a bare model name is
+  honored only when the server enables `direct_model_requests`, otherwise
+  ignored); `provider` selects a configured provider for the turn;
+  `model_options` (documented keys `reasoning`, `reasoning_effort`,
+  `service_tier`, `fast`) is passed through verbatim
+  ([`hermes-api-server.md`](hermes-api-server.md) → Chat Completions request).
+  `metadata` is not modeled; it stays reachable through `**extra`.
 
 ### Return values
 
@@ -147,6 +155,15 @@ means for the client:
   hierarchy above keys off status alone. `409` (`ConflictError`) covers both
   run-control refusals and idempotency conflicts; `413` (`body_too_large`) is a
   `BadRequestError`. `#code` is the finer-grained reason *within* a class.
+- **One `ConflictError` is not a `409`:** a streaming chat request that reuses
+  an idempotency key with a different payload gets a `200` stream whose final
+  chunk carries `error: {"message": "admission_conflict", "type":
+  "AuthorityRefusal"}`. `chat.stream_create` raises `ConflictError` for that
+  chunk (mid-stream, after the role chunk), with `#status == 200`, `#code ==
+  "admission_conflict"` (filled from the message, the server's convention), and
+  `#body` the chunk as JSON. The check is a private chunk builder in
+  `Resources::Chat`; `Stream` stays generic. Other in-band failure chunks are
+  not covered by this rule.
 - **`APIError#error` parsing must not assume JSON.** Parse defensively and fall
   back to `#body` for the bare-text router errors, and accept **either** a nested
   `error.message` **or** a flat string `error` (jobs). This lives in
@@ -296,24 +313,53 @@ Notes:
 - The bearer token is sent as `Authorization: Bearer <api_key>` on every
   request. Default client-side env var is **`HERMES_API_KEY`** (distinct from
   the server's own `API_SERVER_KEY`).
-- An optional `idempotency_key:` is sent as the `Idempotency-Key` header. The
-  server honors it on **only** the **non-streaming** `chat.create` and
-  `responses.create` paths (verified 2026-05-25 — see `hermes-api-server.md`);
-  it is **ignored** on the streaming variants, all of `runs`, and all `jobs`
-  mutations, so the client **does not** accept the kwarg there (offering it
-  would imply a dedup that does not happen). Dedup window is ~5 minutes
-  (TTL 300 s). **No replay is observable to the caller** — a cached hit returns
-  the same status/body content with a *freshly regenerated* `id`/`created`, and
-  no replay header — so the client cannot (and does not) surface a
-  "was-deduplicated" signal; there is nothing to surface.
+- An optional `idempotency_key:` (String or `nil`) is sent as the
+  `Idempotency-Key` header when non-nil. It is accepted on `chat.create`,
+  `chat.stream_create`, `responses.create`, `responses.stream_create`,
+  `runs.create`, and `Conversation#create` / `#stream_create` (passed straight
+  through). **No other methods:** jobs mutations ignore the header, and run
+  controls take no key. The client does no validation of the key (the server's
+  `400 invalid_idempotency_key` raises `BadRequestError`) and **never generates
+  keys**. Passing one also makes the call retryable after a transport failure
+  (see Retries). Replay semantics (wire facts:
+  [`hermes-api-server.md`](hermes-api-server.md) → Idempotency-Key):
+  - Keys are **durable** server-side (they survive a restart). No TTL is
+    documented for chat or Responses; runs keep keys for 24 h
+    (`Features#runs_idempotency#retention_seconds`).
+  - A repeat call with the same key and payload **replays** the first result
+    with no new model call. Streaming and non-streaming share one record (a key
+    first used by `create` replays on `stream_create` and vice versa).
+  - **Chat:** transparent, with no replay signal; `id` and `created` are freshly
+    generated. A replayed stream carries the whole text in a single content
+    chunk and has no `hermes.tool.progress` events.
+  - **Responses:** the **identical** stored response (same `id`), no replay
+    signal. A key stays spent even after the response is deleted.
+  - **Runs:** the **original** `run_id` with its **current** status, and the
+    body's `replayed` is `true`.
+  - The client does not try to detect chat/Responses replays.
+  - **Conflicts** raise `ConflictError`, read with `#code`: `admission_conflict`
+    (key reused with a different payload) on chat and Responses —
+    mid-stream on `chat.stream_create` (see Errors); `unknown_execution` (key
+    reused before the first attempt settled) on Responses, raised before any
+    event on `stream_create`; `idempotency_key_conflict` on `runs.create`.
+  - `Conversation` needs no special handling: a retried turn replays in both
+    modes and the replayed response has the original `id`, so
+    `last_response_id` ends up as after the first success. Reuse a key only to
+    retry the same turn.
 - The server advertises **session-continuity headers** in `/v1/capabilities`:
   `X-Hermes-Session-ID` (`session_continuity_header`) and `X-Hermes-Session-Key`
   (`session_key_header`). Observed behavior (probed against `hermes-test`):
   - `POST /v1/chat/completions` **accepts** both as request headers (each
     optional and independent); the client surfaces them as `session_id:` /
     `session_key:` on `chat.create` / `chat.stream_create`.
-  - `POST /v1/responses` does **not** honor them on the request (no effect), so
-    the client does not send them there.
+  - `POST /v1/responses` honors the session **key** (it selects or binds the
+    conversation's session and scopes long-term memory), so `responses.create`
+    / `stream_create` and the `Conversation` verbs take `session_key:`. The
+    session **id** has no request-side effect there, so no `session_id:` is
+    offered.
+  - `POST /v1/runs` honors the session key too: `runs.create(session_key:)`
+    selects that conversation's session when no `session_id:` is given, and
+    the key is echoed on the response.
   - **Both** POST endpoints **return** the headers on the response (including on
     SSE responses). `X-Hermes-Session-ID` is always present (the server
     generates one when the request supplied none); `X-Hermes-Session-Key` comes
@@ -391,27 +437,29 @@ present on every request method.
 ### `client.chat` — Chat Completions (`POST /v1/chat/completions`, stateless)
 
 ```ruby
-client.chat.create(messages:, session_id:, session_key:,
-                   idempotency_key:)                            # => ChatCompletion
-client.chat.stream_create(messages:, session_id:, session_key:, &block)
+client.chat.create(messages:, model:, provider:, model_options:,
+                   session_id:, session_key:, idempotency_key:)  # => ChatCompletion
+client.chat.stream_create(messages:, model:, provider:, model_options:,
+                          session_id:, session_key:, idempotency_key:, &block)
                                               # streams ChatCompletionChunk /
                                               #   ToolProgress events
-                                              #   (no idempotency_key: ignored on streams)
 ```
 
 - `messages` is the OpenAI-style array; content may include `image_url` parts for
   inline images.
 - `session_id:` / `session_key:` are optional; when given they are sent as the
   `X-Hermes-Session-ID` / `X-Hermes-Session-Key` request headers — chat is the
-  only endpoint that honors them on the request
+  only endpoint that honors the session **id** on the request
   ([`hermes-api-server.md`](hermes-api-server.md) → Session & memory headers). The
   returned `ChatCompletion` exposes the server's `#session_id` / `#session_key`
   from the **response** headers regardless of whether they were sent.
-- `idempotency_key:` (optional, `create` only) → the `Idempotency-Key` header.
-  The replay is **transparent** (nothing to surface — see Return values). Not
-  offered on `stream_create` (the server ignores it on streams).
-- No `model` field is sent (server-configured); callers can pass one (or extra
-  sampling params) via `**extra`. The server **ignores OpenAI `n`** and always
+- `idempotency_key:` (optional) → the `Idempotency-Key` header, on both
+  methods. The replay is **transparent** (see Client construction →
+  `idempotency_key:`). On `stream_create` a key conflict arrives in-band and is
+  raised mid-stream as `ConflictError` (see Errors).
+- `model:` / `provider:` / `model_options:` are optional and omitted when nil
+  (see Request parameters); extra sampling params go through `**extra`. The
+  server **ignores OpenAI `n`** and always
   returns a single `choices[0]`, so the client models one choice (see Known
   limitations).
 - Response is modeled by `ChatCompletion` / `ChatChoice` / `ChatMessage` /
@@ -425,11 +473,14 @@ client.chat.stream_create(messages:, session_id:, session_key:, &block)
 client.responses.create(input:,
                         previous_response_id: nil,  # chain a prior turn
                         conversation: nil,           # named conversation
-                        idempotency_key: nil)        # dedup retries (~5 min)
-                                                     #   => Response
+                        model: nil, provider: nil, model_options: nil,
+                        session_key: nil,            # X-Hermes-Session-Key
+                        idempotency_key: nil)        # => Response
 client.responses.stream_create(input:, previous_response_id: nil,
-                              conversation: nil, &block)  # streams Response events
-                                                          #   (no idempotency_key: ignored on streams)
+                               conversation: nil,
+                               model: nil, provider: nil, model_options: nil,
+                               session_key: nil, idempotency_key: nil,
+                               &block)               # streams Response events
 client.responses.get(id)      # GET    /v1/responses/{id}  => Response
 client.responses.delete(id)   # DELETE /v1/responses/{id}  => deletion result
 
@@ -462,14 +513,21 @@ client.responses.conversation(previous_response_id: id) # resume an id-tracked t
 
 - Chain multi-turn either by passing the prior `previous_response_id` or a stable
   `conversation` name; both are omitted from the body when nil. Inline images go
-  in as `input_image` input parts. No `model` is sent; `**extra` carries unmodeled
-  fields.
-- **No `session_id:` / `session_key:` params** — this endpoint does not honor those
-  request headers. The `Response` from `create`/`stream_create` still exposes the
-  server-generated `#session_id` (from the response header); `responses.get`
-  returns no session header, so its `#session_id` is `nil`.
-- `idempotency_key:` (optional, `create` only) behaves as on chat — transparent
-  replay, not offered on `stream_create`.
+  in as `input_image` input parts. `model:` / `provider:` / `model_options:` are
+  optional and omitted when nil; `**extra` carries unmodeled fields.
+- **`session_key:`** (optional) is sent as `X-Hermes-Session-Key`: it selects or
+  binds the conversation's session and scopes long-term memory. There is **no
+  `session_id:`** param (the session id header has no request-side effect
+  here). The `Response` from `create`/`stream_create` exposes the
+  server-generated `#session_id` and the echoed `#session_key` (from the
+  response headers); `responses.get` returns no session header, so both are
+  `nil` there.
+- `idempotency_key:` (optional, both methods) replays the identical stored
+  response (same `id`); conflicts raise `ConflictError` before any event (see
+  Client construction → `idempotency_key:`).
+- The `Conversation` verbs take the same `model:` / `provider:` /
+  `model_options:` / `session_key:` / `idempotency_key:` and forward them to
+  the resource.
 - **Entities:** `Response` / `ResponseOutputItem` / `ResponseContent` /
   `ResponseUsage` (`ResponseDeletion` for `delete`). `Response#output` is a
   heterogeneous array (a `message` item, optionally preceded by `function_call` /
@@ -488,7 +546,10 @@ client.runs.create(input:,                    # POST /v1/runs            => Run
                    instructions: nil,          #   system directive (honored)
                    conversation_history: nil,  #   prior turns (OpenAI message array)
                    previous_response_id: nil,  #   chain a stored /v1/responses turn
-                   session_id: nil)            #   correlation label (see note)
+                   session_id: nil,            #   selects the session (see note)
+                   model: nil, provider: nil, model_options: nil,
+                   session_key: nil,           #   X-Hermes-Session-Key
+                   idempotency_key: nil)       #   Idempotency-Key
 client.runs.get(run_id)                        # GET  /v1/runs/{id}       => Run (poll)
 client.runs.stream_events(run_id, &block)      # GET  /v1/runs/{id}/events (SSE)
 client.runs.stop(run_id)                       # POST /v1/runs/{id}/stop  => stop ack
@@ -503,10 +564,16 @@ the full approval-flow wire shapes are in
 [`hermes-api-server.md`](hermes-api-server.md) → Runs API.)
 
 - **Create params** the client exposes: `input:` (required), `instructions:`,
-  `conversation_history:` (OpenAI message array), `previous_response_id:`, and
-  `session_id:` (a correlation label, not inline context). No `model:` param —
-  the server accepts one but ignores it (always the gateway-configured model), so
-  it is only reachable via `**extra`.
+  `conversation_history:` (OpenAI message array), `previous_response_id:` (an
+  unknown id is silently ignored), `session_id:`, `model:` / `provider:` /
+  `model_options:` (see Request parameters), `session_key:`, and
+  `idempotency_key:`. `session_id:` **selects the session** and loads an
+  existing session's stored history; the server resolves the session from body
+  `session_id`, else the chained response's session, else the
+  `X-Hermes-Session-Key` conversation, else the run id. `idempotency_key:`
+  replays the original run (see Client construction → `idempotency_key:`); a
+  conflicting reuse raises `ConflictError` (`idempotency_key_conflict`). Hitting
+  the concurrent-run cap is a `429` (`RateLimitError`, retried first).
 - **`Run`** is returned by both `create` and `get` (`#id` aliases `#run_id`).
   `create`'s minimal Run carries only `run_id` + `status`. **`output` and `usage`
   are nullable** — present on a `completed` run, **absent when `cancelled`/`failed`**
