@@ -116,8 +116,31 @@ describe ::HermesAgent::Client::Entities::ResponseOutputItem do
     assert_equal('{"exit_code": 0}', item.output_text)
   end
 
+  it "reads a reasoning item's summary parts and summary_text" do
+    item = ::HermesAgent::Client::Entities::ResponseOutputItem.new(
+      "id" => "rs_1", "type" => "reasoning", "status" => "completed",
+      "summary" => [{"type" => "summary_text", "text" => "Thinking "},
+                    {"type" => "other", "text" => "skipped"},
+                    {"type" => "summary_text", "text" => "hard."}]
+    )
+    assert_equal("reasoning", item.type)
+    assert_equal(3, item.summary.length)
+    assert_instance_of(::HermesAgent::Client::Entities::ResponseContent, item.summary.first)
+    assert_equal("summary_text", item.summary.first.type)
+    assert_equal("Thinking hard.", item.summary_text)
+    assert_nil(item.text)
+  end
+
+  it "reads the phase of a commentary message" do
+    item = ::HermesAgent::Client::Entities::ResponseOutputItem.new(message_item.merge("phase" => "commentary"))
+    assert_equal("commentary", item.phase)
+  end
+
   it "returns nil for fields when absent" do
     item = ::HermesAgent::Client::Entities::ResponseOutputItem.new({})
+    assert_nil(item.summary)
+    assert_nil(item.summary_text)
+    assert_nil(item.phase)
     assert_nil(item.type)
     assert_nil(item.role)
     assert_nil(item.content)
@@ -192,6 +215,28 @@ describe ::HermesAgent::Client::Entities::Response do
     assert_equal("Done.", response.output_text)
   end
 
+  it "excludes reasoning items from output_text and exposes their summary_text" do
+    raw = payload.merge(
+      "output" => [
+        {"id" => "rs_1", "type" => "reasoning", "status" => "completed",
+         "summary" => [{"type" => "summary_text", "text" => "Considering."}]},
+        {"type" => "message", "role" => "assistant",
+         "content" => [{"type" => "output_text", "text" => "Answer."}]},
+      ]
+    )
+    response = ::HermesAgent::Client::Entities::Response.new(raw)
+    assert_equal("Considering.", response.output.first.summary_text)
+    assert_equal("Answer.", response.output_text)
+  end
+
+  it "wraps a failed response's error in a ResponseError" do
+    raw = payload.merge("status" => "failed", "error" => {"code" => "agent_error", "message" => "boom"})
+    error = ::HermesAgent::Client::Entities::Response.new(raw).error
+    assert_instance_of(::HermesAgent::Client::Entities::ResponseError, error)
+    assert_equal("agent_error", error.code)
+    assert_equal("boom", error.message)
+  end
+
   it "exposes the raw payload via to_h" do
     response = ::HermesAgent::Client::Entities::Response.new(payload)
     assert_equal("Hello there.", response.to_h["output"][0]["content"][0]["text"])
@@ -207,6 +252,21 @@ describe ::HermesAgent::Client::Entities::Response do
     assert_nil(response.output)
     assert_nil(response.usage)
     assert_nil(response.output_text)
+    assert_nil(response.error)
+  end
+end
+
+describe ::HermesAgent::Client::Entities::ResponseError do
+  it "reads the code and message" do
+    error = ::HermesAgent::Client::Entities::ResponseError.new("code" => "agent_error", "message" => "boom")
+    assert_equal("agent_error", error.code)
+    assert_equal("boom", error.message)
+  end
+
+  it "returns nil for fields when absent" do
+    error = ::HermesAgent::Client::Entities::ResponseError.new({})
+    assert_nil(error.code)
+    assert_nil(error.message)
   end
 end
 
@@ -290,8 +350,26 @@ describe ::HermesAgent::Client::Entities::ResponseStreamEvent do
     assert_equal("message", event.item.type)
   end
 
+  it "reads summary_index and the summary part on reasoning-summary events" do
+    part_event = ::HermesAgent::Client::Entities::ResponseStreamEvent.new(
+      "type" => "response.reasoning_summary_part.done", "item_id" => "rs_1", "output_index" => 0,
+      "summary_index" => 0, "part" => {"type" => "summary_text", "text" => "Considering."}
+    )
+    assert_equal(0, part_event.summary_index)
+    assert_instance_of(::HermesAgent::Client::Entities::ResponseContent, part_event.part)
+    assert_equal("Considering.", part_event.part.text)
+    delta_event = ::HermesAgent::Client::Entities::ResponseStreamEvent.new(
+      "type" => "response.reasoning_summary_text.delta", "item_id" => "rs_1", "output_index" => 0,
+      "summary_index" => 0, "delta" => "Consid"
+    )
+    assert_equal("Consid", delta_event.delta)
+    assert_nil(delta_event.part)
+  end
+
   it "returns nil for fields when absent" do
     event = ::HermesAgent::Client::Entities::ResponseStreamEvent.new({})
+    assert_nil(event.summary_index)
+    assert_nil(event.part)
     assert_nil(event.type)
     assert_nil(event.sequence_number)
     assert_nil(event.delta)

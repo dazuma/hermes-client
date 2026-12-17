@@ -39,12 +39,15 @@ module HermesAgent
       end
 
       ##
-      # One content part within a message {ResponseOutputItem} (an entry of
-      # {ResponseOutputItem#content}), e.g. `{type: "output_text", text: "…"}`.
+      # A `{type, text}` part: one content part within a message
+      # {ResponseOutputItem} (an entry of {ResponseOutputItem#content}), e.g.
+      # `{type: "output_text", text: "…"}`, or one summary part of a
+      # reasoning item (an entry of {ResponseOutputItem#summary}, or
+      # {ResponseStreamEvent#part}), e.g. `{type: "summary_text", text: "…"}`.
       #
       class ResponseContent < Entity
         ##
-        # The content-part type, e.g. `"output_text"`.
+        # The part type, e.g. `"output_text"` or `"summary_text"`.
         # @return [String, nil]
         #
         def type
@@ -52,11 +55,32 @@ module HermesAgent
         end
 
         ##
-        # The text of the part (for an `output_text` part).
+        # The text of the part.
         # @return [String, nil]
         #
         def text
           self["text"]
+        end
+      end
+
+      ##
+      # The error of a failed {Response} ({Response#error}).
+      #
+      class ResponseError < Entity
+        ##
+        # The error code, e.g. `"agent_error"`.
+        # @return [String, nil]
+        #
+        def code
+          self["code"]
+        end
+
+        ##
+        # The error message.
+        # @return [String, nil]
+        #
+        def message
+          self["message"]
         end
       end
 
@@ -188,6 +212,40 @@ module HermesAgent
 
           parts.filter_map { |part| part.text if part.type == "output_text" }.join
         end
+
+        ##
+        # The summary parts of a `reasoning` item, each wrapped in a
+        # {ResponseContent}. Returns `nil` when the field is absent.
+        # @return [Array<ResponseContent>, nil]
+        #
+        def summary
+          raw = self["summary"]
+          return nil unless raw.is_a?(::Array)
+
+          raw.map { |part| ResponseContent.new(part) }
+        end
+
+        ##
+        # The reasoning text of a `reasoning` item: the concatenation of its
+        # `summary_text` summary parts. Returns `nil` for an item with no
+        # summary (e.g. a message or tool item).
+        # @return [String, nil]
+        #
+        def summary_text
+          parts = summary
+          return nil unless parts
+
+          parts.filter_map { |part| part.text if part.type == "summary_text" }.join
+        end
+
+        ##
+        # The phase of a `message` item: `"commentary"` for a mid-turn
+        # commentary message (seen only when streaming), `nil` otherwise.
+        # @return [String, nil]
+        #
+        def phase
+          self["phase"]
+        end
       end
 
       ##
@@ -285,6 +343,17 @@ module HermesAgent
         def usage
           raw = self["usage"]
           raw.is_a?(::Hash) ? ResponseUsage.new(raw) : nil
+        end
+
+        ##
+        # The error of a failed response, wrapped in a {ResponseError}. The
+        # server sets it only when {#status} is `"failed"`. Returns `nil` when
+        # absent.
+        # @return [ResponseError, nil]
+        #
+        def error
+          raw = self["error"]
+          raw.is_a?(::Hash) ? ResponseError.new(raw) : nil
         end
 
         ##
@@ -392,6 +461,26 @@ module HermesAgent
         def item
           raw = self["item"]
           raw.is_a?(::Hash) ? ResponseOutputItem.new(raw) : nil
+        end
+
+        ##
+        # The index of the summary part a reasoning-summary event applies to
+        # (always 0 from this server).
+        # @return [Integer, nil]
+        #
+        def summary_index
+          self["summary_index"]
+        end
+
+        ##
+        # The summary part on a `response.reasoning_summary_part.added` or
+        # `response.reasoning_summary_part.done` event, wrapped in a
+        # {ResponseContent}. Returns `nil` on events that carry no part.
+        # @return [ResponseContent, nil]
+        #
+        def part
+          raw = self["part"]
+          raw.is_a?(::Hash) ? ResponseContent.new(raw) : nil
         end
       end
 
