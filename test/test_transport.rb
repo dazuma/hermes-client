@@ -237,7 +237,7 @@ describe ::HermesAgent::Client::Transport do
     stub_request(:get, "https://example.test/health")
       .to_return(status: 503, body: "down for maintenance")
     error = assert_raises(::HermesAgent::Client::ServerError) do
-      transport(base_url: "https://example.test").get("/health")
+      transport(base_url: "https://example.test", max_retries: 0).get("/health")
     end
     assert_equal(503, error.status)
     assert_equal("down for maintenance", error.body)
@@ -256,7 +256,7 @@ describe ::HermesAgent::Client::Transport do
     stub_request(:get, "https://example.test/health")
       .to_return(status: 429, body: "{}", headers: {"Retry-After" => "30"})
     error = assert_raises(::HermesAgent::Client::RateLimitError) do
-      transport(base_url: "https://example.test").get("/health")
+      transport(base_url: "https://example.test", max_retries: 0).get("/health")
     end
     assert_equal("30", error.headers["retry-after"])
   end
@@ -265,7 +265,7 @@ describe ::HermesAgent::Client::Transport do
     stub_request(:post, "https://example.test/v1/chat/completions")
       .to_return(status: 429, body: "{}", headers: {"Retry-After" => "30"})
     error = assert_raises(::HermesAgent::Client::RateLimitError) do
-      transport(base_url: "https://example.test").stream_post("/v1/chat/completions", {messages: []})
+      transport(base_url: "https://example.test", max_retries: 0).stream_post("/v1/chat/completions", {messages: []})
     end
     assert_equal("30", error.headers["retry-after"])
   end
@@ -274,7 +274,7 @@ describe ::HermesAgent::Client::Transport do
     stub_request(:get, "https://example.test/v1/runs/run_1/events")
       .to_return(status: 429, body: "{}", headers: {"Retry-After" => "30"})
     error = assert_raises(::HermesAgent::Client::RateLimitError) do
-      transport(base_url: "https://example.test").stream_get("/v1/runs/run_1/events")
+      transport(base_url: "https://example.test", max_retries: 0).stream_get("/v1/runs/run_1/events")
     end
     assert_equal("30", error.headers["retry-after"])
   end
@@ -282,14 +282,14 @@ describe ::HermesAgent::Client::Transport do
   it "maps an HTTP timeout to TimeoutError" do
     stub_request(:get, "https://example.test/health").to_raise(::HTTP::TimeoutError)
     assert_raises(::HermesAgent::Client::TimeoutError) do
-      transport(base_url: "https://example.test").get("/health")
+      transport(base_url: "https://example.test", max_retries: 0).get("/health")
     end
   end
 
   it "maps a connection failure to ConnectionError" do
     stub_request(:get, "https://example.test/health").to_raise(::HTTP::ConnectionError)
     assert_raises(::HermesAgent::Client::ConnectionError) do
-      transport(base_url: "https://example.test").get("/health")
+      transport(base_url: "https://example.test", max_retries: 0).get("/health")
     end
   end
 
@@ -338,7 +338,7 @@ describe ::HermesAgent::Client::Transport do
     stub_request(:get, "https://example.test/health")
       .to_raise(::HTTP::ConnectionError).then
       .to_return(status: 200, body: '{"status":"ok"}')
-    tr = transport(base_url: "https://example.test")
+    tr = transport(base_url: "https://example.test", max_retries: 0)
     assert_raises(::HermesAgent::Client::ConnectionError) { tr.get("/health") }
     assert_equal({"status" => "ok"}, tr.get("/health"))
   end
