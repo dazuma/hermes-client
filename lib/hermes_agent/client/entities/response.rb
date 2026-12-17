@@ -357,17 +357,20 @@ module HermesAgent
         end
 
         ##
-        # The assistant's text: the concatenation of the text of every
-        # `message` output item, ignoring tool items. A convenience over
-        # {#output} for the common single-message case. Returns `nil` when
-        # there is no output.
+        # The assistant's answer text: the concatenation of the text of every
+        # `message` output item except mid-turn commentary (items whose
+        # {ResponseOutputItem#phase} is `"commentary"`). Tool and `reasoning`
+        # items are not messages, so they are excluded too; read reasoning via
+        # {ResponseOutputItem#summary_text}. A convenience over {#output} for
+        # the common single-message case. Returns `nil` when there is no
+        # output.
         # @return [String, nil]
         #
         def output_text
           items = output
           return nil unless items
 
-          items.select { |item| item.type == "message" }.filter_map(&:text).join
+          items.select { |item| item.type == "message" && item.phase != "commentary" }.filter_map(&:text).join
         end
       end
 

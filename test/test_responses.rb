@@ -229,6 +229,18 @@ describe ::HermesAgent::Client::Entities::Response do
     assert_equal("Answer.", response.output_text)
   end
 
+  it "excludes commentary messages from output_text" do
+    raw = payload.merge(
+      "output" => [
+        {"type" => "message", "role" => "assistant", "phase" => "commentary",
+         "content" => [{"type" => "output_text", "text" => "Let me check. "}]},
+        {"type" => "message", "role" => "assistant",
+         "content" => [{"type" => "output_text", "text" => "Answer."}]},
+      ]
+    )
+    assert_equal("Answer.", ::HermesAgent::Client::Entities::Response.new(raw).output_text)
+  end
+
   it "wraps a failed response's error in a ResponseError" do
     raw = payload.merge("status" => "failed", "error" => {"code" => "agent_error", "message" => "boom"})
     error = ::HermesAgent::Client::Entities::Response.new(raw).error
@@ -678,6 +690,55 @@ describe "Resources::Responses#stream_create" do
     assert_equal("Context compacted", events[2].text)
     assert_equal("Hello world", response.output_text)
     assert_equal("resp_1", response.id)
+  end
+
+  it "surfaces reasoning-summary events and excludes commentary from the aggregated output_text" do
+    reasoning_item = {"id" => "rs_1", "type" => "reasoning", "status" => "completed",
+                      "summary" => [{"type" => "summary_text", "text" => "Considering."}]}
+    commentary_item = {"id" => "msg_c", "type" => "message", "role" => "assistant", "phase" => "commentary",
+                       "status" => "completed",
+                       "content" => [{"type" => "output_text", "text" => "Checking now. "}]}
+    final_item = {"id" => "msg_f", "type" => "message", "role" => "assistant", "status" => "completed",
+                  "content" => [{"type" => "output_text", "text" => "Answer."}]}
+    part = {"type" => "summary_text", "text" => "Considering."}
+    reasoning_ids = {"item_id" => "rs_1", "output_index" => 0, "summary_index" => 0}
+    chunks = [
+      frame("type" => "response.created", "sequence_number" => 0,
+            "response" => {"id" => "resp_2", "object" => "response", "status" => "in_progress", "output" => []}),
+      frame("type" => "response.output_item.added", "output_index" => 0, "sequence_number" => 1,
+            "item" => reasoning_item.merge("status" => "in_progress", "summary" => [])),
+      frame(reasoning_ids.merge("type" => "response.reasoning_summary_part.added", "sequence_number" => 2,
+                                "part" => {"type" => "summary_text", "text" => ""})),
+      frame(reasoning_ids.merge("type" => "response.reasoning_summary_text.delta", "sequence_number" => 3,
+                                "delta" => "Considering.")),
+      frame(reasoning_ids.merge("type" => "response.reasoning_summary_text.done", "sequence_number" => 4,
+                                "text" => "Considering.")),
+      frame(reasoning_ids.merge("type" => "response.reasoning_summary_part.done", "sequence_number" => 5,
+                                "part" => part)),
+      frame("type" => "response.output_item.done", "output_index" => 0, "item" => reasoning_item,
+            "sequence_number" => 6),
+      frame("type" => "response.output_item.done", "output_index" => 1, "item" => commentary_item,
+            "sequence_number" => 7),
+      frame("type" => "response.output_item.done", "output_index" => 2, "item" => final_item,
+            "sequence_number" => 8),
+      frame("type" => "response.completed", "sequence_number" => 9,
+            "response" => {"id" => "resp_2", "object" => "response", "status" => "completed",
+                           "output" => [reasoning_item, commentary_item, final_item]}),
+    ]
+    sourced = ::HermesAgent::Tests::FakeTransport.new({}, chunks)
+    events = []
+    response = ::HermesAgent::Client::Resources::Responses.new(sourced).stream_create(input: "hi") do |event|
+      events << event
+    end
+    part_done = events.find { |event| event.type == "response.reasoning_summary_part.done" }
+    assert_equal(0, part_done.summary_index)
+    assert_equal("Considering.", part_done.part.text)
+    text_delta = events.find { |event| event.type == "response.reasoning_summary_text.delta" }
+    assert_equal("Considering.", text_delta.delta)
+    commentary = events.filter_map(&:item).find { |item| item.phase == "commentary" }
+    assert_equal("Checking now. ", commentary.text)
+    assert_equal("Answer.", response.output_text)
+    assert_equal("Considering.", response.output.first.summary_text)
   end
 
   it "returns a Stream the caller can iterate (enumerator form)" do
