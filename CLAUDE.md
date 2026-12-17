@@ -141,6 +141,10 @@ toys gateway stop
 - The default port `10099` is also what `toys test --integration-port=10099`
   uses; stop a probe gateway (or pick another `--port`) before running
   integration tests so they don't collide on the port.
+- `toys gateway` tracks **one** gateway at a time (a single
+  `tmp/gateway-state.json`), so don't start several in parallel, even on
+  different ports. Parallel agents should share one gateway that a single
+  owner starts and stops.
 - Implementation lives in `.toys/gateway/` with shared logic in
   `.toys/gateway/.lib/hermes_gateway.rb`. The `.toys/` tree is **not** covered by
   rubocop or yardoc, so it is exempt from the lint/docs gates. `tmp/` is
