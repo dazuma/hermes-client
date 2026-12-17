@@ -601,8 +601,8 @@ the full approval-flow wire shapes are in
   `output: ""` with the tokens spent so far; failed, `output` is a
   **user-facing failure message** and usage is all zeros. So the outcome comes
   from `status`, never `output`. There is no `error` field on a failed run.
-  They are `nil` only on the sparse shapes (create, and the stop ack of a live
-  run). Entity files hold `Run` plus `RunUsage`/`RunRuntime`/`RunEvent`/etc.
+  `output` / `usage` are `nil` only on the sparse shapes (create, and the stop
+  ack of a live run). Entity files hold `Run` plus `RunUsage`/`RunRuntime`/`RunEvent`/etc.
 - **`stop`** returns a `Run`. A live run gives the sparse `{ run_id, status:
   "stopping", admission_id }`; a queued run (cancelled at once) or an
   already-terminal run gives the full poll projection. An `unknown` run raises
@@ -613,10 +613,13 @@ the full approval-flow wire shapes are in
   `?last_seq=<after>`, and the server sends only later events; no
   `Last-Event-ID` header and no client-side validation. The client **never
   reconnects on its own** (neither here nor in the retry layer); the YARD gives
-  the recipe: track `event.seq` in the block, and if the result is `nil`, call
-  again with `after:` the last seq seen. The result is `nil` when the stream
-  was cut short (resume) or when it resumed after the terminal event (the
-  caller already has it). Caveats, in the YARD: a **slow consumer** (256 events
+  the recipe: track `event.seq` and record the terminal event in the block, and
+  until a terminal event is seen, call again with `after:` the last seq seen.
+  A stream is cut short either by an early server close (the result is `nil`)
+  or by a dropped connection / read timeout (`ConnectionError` /
+  `TimeoutError` raised mid-iteration); both resume the same way. The result
+  is also `nil` when the stream resumed after the terminal event (the caller
+  already has it). Caveats, in the YARD: a **slow consumer** (256 events
   behind) gets the stream closed, which looks like any cut-short stream; the
   **event buffer expires** about 300 s after the run was created once nobody is
   subscribed, after which `stream_events` raises `NotFoundError` while `get`
