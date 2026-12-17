@@ -56,7 +56,10 @@ module HermesAgent
         #     error) and overwrites the cached entry. Honored only on this
         #     non-streaming endpoint (not on {#stream_create}). Passing a key also
         #     makes the call retryable after a dropped connection or timeout (see
-        #     {Configuration#max_retries}).
+        #     {Configuration#max_retries}). After a read timeout, though, the
+        #     first attempt is usually still running, and the server answers the
+        #     retry with a {ConflictError} whose {APIError#code} is
+        #     `unknown_execution` rather than a replay.
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @return [Entities::Response] The response. Its
