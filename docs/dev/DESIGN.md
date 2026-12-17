@@ -692,9 +692,13 @@ workflow and Other run controls.
   answers a misleading `409 approval_not_pending`). A kind-less prompt passes.
   Both return **`RunPromptResponse`** (renamed from `RunApprovalResponse`):
   `run_id`, `status`, `prompt_id`, and strict `resolved?` /
-  `already_resolved?` derived from `status`. `already_resolved` (this exact
-  answer was already committed, an idempotent retry) is a status, never
-  raised. Codes: `stale_generation`, `approval_not_pending`.
+  `already_resolved?` derived from `status`. `already_resolved` is a status,
+  never raised: the prompt settled some other way (timeout, another answer)
+  between the server's pending check and this answer, so the answer may not
+  have applied. It is **not** an idempotent replay: answering a prompt that
+  is already settled raises `approval_not_pending`. Codes: `stale_generation`
+  (the run is no longer executing that generation), `approval_not_pending`
+  (unknown, settled, or the other kind).
 - **`steer(run_id, text)`** sends `{input: text}` (the server also takes
   `message`/`text`) and returns **`true`**, since the ack always says
   `accepted: true` (the `jobs.delete` precedent; no entity). Codes:
@@ -705,7 +709,9 @@ workflow and Other run controls.
 - **`resolve_unknown(run)`** takes the **`Run` from `get`**, so the caller
   resolves exactly the admission it observed in `unknown`, and sends exactly
   `{admission_id, execution_generation}` read from it (and posts to its
-  `run_id`). A mismatch is `409 not_found`. It returns
+  `run_id`). An admission mismatch is `409 not_found`; a generation mismatch, or
+  an admission no longer `unknown`, is `409 stale_generation`; repeating a
+  successful resolution returns the same receipt. It returns
   **`RunUnknownResolution`**: `run_id`, `admission_id`, `status` (the
   **admission** status `queued`/`started`/`unknown`/`terminal`, not a run
   status), `outcome`, `execution_generation`, `sequence`, `authority_epoch`;

@@ -343,13 +343,13 @@ end
 describe ::HermesAgent::Client::Entities::RunUnknownResolution do
   it "reads the receipt fields" do
     resp = ::HermesAgent::Client::Entities::RunUnknownResolution.new(
-      "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "cancelled",
+      "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "interrupted",
       "execution_generation" => 2, "sequence" => 7, "authority_epoch" => 3, "ref" => "internal"
     )
     assert_equal("run_1", resp.run_id)
     assert_equal("adm_1", resp.admission_id)
     assert_equal("terminal", resp.status)
-    assert_equal("cancelled", resp.outcome)
+    assert_equal("interrupted", resp.outcome)
     assert_equal(2, resp.execution_generation)
     assert_equal(7, resp.sequence)
     assert_equal(3, resp.authority_epoch)
@@ -615,7 +615,7 @@ describe "Resources::Runs control methods" do
   describe "#resolve_unknown" do
     let(:receipt) do
       {
-        "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "cancelled",
+        "run_id" => "run_1", "admission_id" => "adm_1", "status" => "terminal", "outcome" => "interrupted",
         "execution_generation" => 2, "sequence" => 5, "authority_epoch" => 1, "ref" => "x"
       }
     end
@@ -639,7 +639,7 @@ describe "Resources::Runs control methods" do
       resp = runs.resolve_unknown(unknown_run)
       assert_instance_of(::HermesAgent::Client::Entities::RunUnknownResolution, resp)
       assert_equal("adm_1", resp.admission_id)
-      assert_equal("cancelled", resp.outcome)
+      assert_equal("interrupted", resp.outcome)
     end
   end
 end
@@ -1200,6 +1200,7 @@ describe "runs" do
 
       events = client.runs.stream_events(run_id).to_a
       request = events.find { |event| event.event == "approval.request" }
+      refute_nil(request, "expected an approval.request event")
       assert_equal(prompt.prompt_id, request.prompt.prompt_id)
       settled = events.find { |event| event.event == "approval.settled" }
       refute_nil(settled, "expected an approval.settled event")
@@ -1226,6 +1227,7 @@ describe "runs" do
       end
       assert_equal(1, responses.size)
       assert_equal(true, responses.first.resolved?)
+      assert_includes(seen, "approval.settled")
       assert_operator(seen.index("approval.settled"), :>, seen.index("approval.request"))
       assert_equal("run.completed", terminal.event)
     end
