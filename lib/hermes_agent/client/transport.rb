@@ -21,19 +21,22 @@ module HermesAgent
     # The connection is **persistent and scoped to the transport instance**: a
     # single keep-alive `HTTP::Session`, built lazily on first use, is reused
     # across every non-streaming request so the TCP/TLS handshake happens once
-    # rather than per call. Each stream ({#stream_post}, {#stream_get}) gets its
-    # own dedicated, non-persistent connection instead, so control calls can be
-    # made on the same client while a stream is open (for example, answering an
-    # approval from inside a stream block). Sharing the session would deadlock:
-    # a request on a connection whose previous response is still unread makes
-    # the `http` gem drain that response first, and an SSE body ends only when
-    # the stream does. The `http` gem transparently reopens the persistent
-    # connection when it has been closed by the server, has exceeded its
-    # keep-alive lifetime, or a prior request failed (timeout or socket error),
-    # so callers never manage the connection lifecycle. Because the session is
-    # per-instance and holds live connection state, a transport — like the
-    # {Client} that owns it — is **not thread-safe**; multithreaded callers
-    # should use a separate client per thread.
+    # rather than per call. The `http` gem transparently reopens the connection
+    # when it has been closed by the server, has exceeded its keep-alive
+    # lifetime, or a prior request failed (timeout or socket error), so callers
+    # never manage the connection lifecycle.
+    #
+    # Each stream ({#stream_post}, {#stream_get}) gets its own dedicated,
+    # non-persistent connection instead, so control calls can be made on the
+    # same client while a stream is open (for example, answering an approval
+    # from inside a stream block). Sharing the session would deadlock: a
+    # request on a connection whose previous response is still unread makes the
+    # `http` gem drain that response first, and an SSE body ends only when the
+    # stream does.
+    #
+    # Because the session is per-instance and holds live connection state, a
+    # transport — like the {Client} that owns it — is **not thread-safe**;
+    # multithreaded callers should use a separate client per thread.
     #
     # @private
     class Transport
