@@ -554,8 +554,9 @@ client.chat.stream_create(messages:, model:, provider:, model_options:,
   Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions.
 - **Partial and failed turns** are returned, not raised (see Errors), and read
   through two entities. `ChatCompletion#hermes` → **`ChatOutcome`**, wrapping
-  the top-level `hermes` object present only when the turn did not complete
-  cleanly (`nil` on a clean turn): `completed?` / `partial?` / `failed?`
+  the top-level `hermes` object present only when the turn did not finish
+  cleanly, i.e. `finish_reason` is not `stop` (`nil` on a clean turn; read the
+  flags, since a failed turn can still say `completed: true`): `completed?` / `partial?` / `failed?`
   (strict booleans; the keys are always present with the object), `error`
   (may be empty), and `error_code` (`agent_error` / `output_truncated` /
   `iteration_budget_exhausted`). It is the source of truth in both modes.
