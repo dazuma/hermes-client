@@ -54,7 +54,8 @@ lib/hermes_agent/client/
   errors.rb           # HermesAgent::Client::Error and subclasses
   resources/          # one file per resource group, under Client::Resources
     chat.rb, responses.rb, runs.rb, jobs.rb,
-    models.rb, capabilities.rb, health.rb
+    models.rb, capabilities.rb, health.rb,
+    skills.rb, toolsets.rb, model_catalog.rb
   entities/           # response wrappers under Client::Entities
     chat_completion.rb, response.rb, run.rb, job.rb, model.rb, ...
 ```
@@ -951,11 +952,99 @@ exposed as a reader — the field is a structurally-always-empty `[]` (as are th
 [`hermes-api-server.md`](hermes-api-server.md) → Discovery.
 
 `Features` has a strict (`!!`) `?` reader for every boolean flag, including flags
-for resource groups this client does not wrap (sessions, skills, audio, …).
+for resource groups this client does not wrap (sessions, audio, …).
 `features.runs_idempotency` is an object, not a flag, so it is wrapped in a
 **`RunsIdempotency`** sub-entity (strict `supported?` and `durable?`, plus
 `retention_seconds`). Jobs are still not advertised: `features.jobs_admin?` is
 `false` even though `client.jobs` works with the API key.
+
+### `client.skills` / `client.toolsets` — agent inventories (`/v1`)
+
+```ruby
+client.skills.list    # GET /v1/skills    => [Skill]
+client.toolsets.list  # GET /v1/toolsets  => [Toolset]
+```
+
+Both are cheap, read-only inventories (no LLM call) that take no parameters.
+The server never paginates them, so the plain-Array convention is permanently
+safe. Terms: **skill** and **toolset** in [`GLOSSARY.md`](../../GLOSSARY.md).
+Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Skills, toolsets
+& model options.
+
+- **`Skill`** reads `name`, `description`, and `category` (`nil` for a skill
+  directly under the skills dir). The server omits disabled skills.
+- **`Toolset`** reads `name`, `label` (raw: the leading emoji is kept),
+  `description`, `tools` (`Array<String>`, may be `[]`), and the strict (`!!`)
+  `enabled?` (on for the api_server platform) and `configured?` (credentials
+  present). The two flags are independent. The server always sends both keys.
+- The toolsets body's top-level `platform` (hard-coded `"api_server"`) is
+  dropped: the method returns a bare Array.
+
+### `client.model_catalog` — providers and their models (`GET /api/model/options`)
+
+```ruby
+client.model_catalog.get(include_unconfigured: nil, refresh: nil)  # => ModelCatalog
+```
+
+The gateway's **model catalog**: every **provider** it can route a turn to,
+with its upstream model ids, auth state and per-model capability hints. The
+accessor deliberately does **not** follow the wire name (`model_options`):
+`model_options:` is already the per-turn hints keyword on chat, Responses and
+runs, and the two meet at the point of use (a catalog row's capabilities say
+which `model_options:` keys make sense). YARD on the resource names the wire
+path and the `features.model_options` flag.
+
+It is also deliberately **not** under `client.models`. `/v1/models` lists
+**model routes** (the agent's own id and its aliases); the catalog lists
+**upstream model ids**. The two share no ids (see **Model route** in
+[`GLOSSARY.md`](../../GLOSSARY.md), and the wire reference's "Model options
+vs. `GET /v1/models`"). YARD on `ModelCatalog` points callers to `/v1/models`
+for OpenAI-style discovery, and explains that a picked row maps onto a request
+as `provider: row.slug, model: row.models[i]`.
+
+**Parameters.** Both are omitted when `nil`, so the server's defaults apply,
+and are serialized as `"true"` / `"false"` query values. `include_unconfigured`
+defaults to **true** server-side, which adds an empty "setup skeleton" row for
+every unconfigured known provider (~20 KB vs ~3 KB on `hermes-test`); the YARD
+says so. `refresh: true` probes custom endpoints and fetches pricing live
+(slower, no LLM call). No `**extra`: this is a GET.
+
+**Entities** (all in `entities/model_catalog.rb`):
+
+- **`ModelCatalog`**: `providers` → `Array<ModelProvider>`; `model` and
+  `provider`, the profile's configured default, passed through as `""` when
+  unset (like `Run#model`); and the convenience `current_provider`, the row
+  whose `is_current` is true, or `nil`.
+- **`ModelProvider`**: a reader for every documented key, `nil` when absent:
+  `slug`, `name`, `models` and `featured_models` (`Array<String>`),
+  `total_models`, `source` (open-ended string), `auth_type`, `key_env`,
+  `warning`, `api_url`, `aliases`. Booleans: strict `current?` (wire
+  `is_current`), `user_defined?` (wire `is_user_defined`) and
+  `authenticated?`, which are always present; nilable `native_catalog_empty?`,
+  which only user-defined endpoint rows carry. YARD on `api_url` warns that it
+  exposes internal network addresses to any key holder.
+  - `capabilities` → `Hash<String, ModelCapabilities>` keyed by model id:
+    strict `fast?` and `reasoning?`; nilable `ultrafast?`, `daybreak?`,
+    `can_disable_reasoning?`.
+  - `usage` → **`ProviderUsage`**: `windows` → `Array<ProviderUsageWindow>`
+    (`label`, `used_percent`, `resets_at`, `scope`) and `accounts` →
+    `Array<ProviderUsageAccount>` (`id`, `label`, `windows`, `state`,
+    `resets_at`).
+  - `limit` → **`ProviderLimit`**: `scope`, `resets_at`, and `models` (a raw
+    `Hash<String, String>` of model id → ISO-8601 time).
+  - `pricing` → `Hash<String, ModelPricing>` keyed by model id: `input`,
+    `output`, `cache`, `free`.
+  - Timestamps stay strings, as everywhere else in the client.
+  - The `nous`-row-only fields (`plan_usage`, `free_tier`, `pricing_pending`,
+    `unavailable_models`, `usage_multipliers`, …) are not modeled; they stay
+    reachable through `#[]` / `#to_h`.
+
+**Shared behavior of the three resources:** errors map by status as usual (the
+model catalog's `500` carries a wrong `type: invalid_request_error`, which the
+client ignores; `#code` is `"model_options_failed"`). They are GETs, so they
+get the safe-to-repeat retries. The client does not consult
+`features.skills_api?` / `features.model_options?` before calling, and toolsets
+has no feature flag.
 
 ### `client.health` — health (root paths, no `/v1`)
 

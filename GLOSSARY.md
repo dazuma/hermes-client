@@ -23,6 +23,24 @@ The counter that identifies one execution attempt of a run's admission. An
 answer or resolution counts only for the generation the caller observed.
 _Avoid_: generation number, epoch
 
+### Agent setup
+
+**Skill**:
+A named capability package the agent can load on demand.
+
+**Toolset**:
+A named group of tools that is switched on or off for a platform.
+
+**Provider**:
+An upstream LLM service the gateway can route a turn to.
+_Avoid_: backend, vendor
+
+**Model route**:
+The name a caller passes to pick the model for a turn: the agent's own id or
+a configured alias for a provider's model. Kept apart from an **upstream model
+id**, the provider's own name for one of its models.
+_Avoid_: model (on its own, when the two could be confused)
+
 ### Turns
 
 **Outcome**:
