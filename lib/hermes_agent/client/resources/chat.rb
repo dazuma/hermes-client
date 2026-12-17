@@ -130,7 +130,7 @@ module HermesAgent
         # into the message's `reasoning_content`, apart from the reply text.
         #
         # An in-band turn failure does **not** raise (the one exception is an
-        # idempotency key conflict; see below). The stream ends normally, and
+        # `AuthorityRefusal`, normally an idempotency key conflict; see below). The stream ends normally, and
         # the failure is reported on the assembled completion: check its
         # {Entities::ChatCompletion#hermes}, {Entities::ChatCompletion#error},
         # and the choice's `finish_reason` (anything but `"stop"`).

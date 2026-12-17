@@ -47,7 +47,9 @@ module HermesAgent
       # The outcome of a chat turn that did not complete cleanly: the
       # top-level `hermes` object of a {ChatCompletion} (or of the final
       # {ChatCompletionChunk} of a stream). The object is present only when
-      # the turn was partial or failed; a clean turn has none.
+      # the turn did not finish cleanly (a `finish_reason` other than `"stop"`);
+      # a clean turn has none. Read the flags rather than treating its presence
+      # as "not completed": a failed turn can still report {#completed?} true.
       #
       # A partial or failed turn is reported here rather than raised, because
       # it often still carries usable text (e.g. the agent's wrap-up after it
@@ -591,8 +593,8 @@ module HermesAgent
 
         ##
         # The turn's outcome, wrapped in a {ChatOutcome}: present only when
-        # the turn did not complete cleanly (a partial or failed turn), and
-        # `nil` on a clean turn. This is the source of truth for partial and
+        # the turn did not finish cleanly (a `finish_reason` other than
+        # `"stop"`), and `nil` on a clean turn. This is the source of truth for partial and
         # failed turns, streamed or not; such a turn is returned, not raised.
         # @return [ChatOutcome, nil]
         #
