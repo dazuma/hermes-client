@@ -1494,6 +1494,14 @@ prompt, the model config.
   window. Observed with one pinned row at index 3 and `limit=1`: offsets 2 and 4
   gave `has_more: true`, offset 3 gave `[<pinned>]` and `has_more: false`. A
   pager must dedupe by `id` and can't trust `has_more: false` alone.
+  Mechanics (source-derived): the window is `ORDER BY last activity DESC,
+  started_at DESC, id DESC LIMIT/OFFSET` over all filtered rows, pinned
+  included; a separate unlimited query then adds every pinned row not already
+  in the window, after the window rows, in `started_at DESC` order (archived
+  pins included). An in-window pinned row is indistinguishable from an appended
+  one, so the only certain end signal is a page shorter than `limit`.
+- Ordering is deterministic, but a session that gets a turn jumps to the front,
+  so offset paging during activity can repeat or skip rows (source-derived).
 
 #### Create (POST `/api/sessions`)
 
