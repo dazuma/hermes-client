@@ -45,9 +45,13 @@ module HermesAgent
         #     the run's context. Omitted from the request when `nil`.
         # @param previous_response_id [String, nil] The id of a stored
         #     `/v1/responses` response whose context should be loaded into the
-        #     run. Omitted from the request when `nil`.
-        # @param session_id [String, nil] A correlation label, stored and echoed
-        #     back on the poll. Omitted from the request when `nil`.
+        #     run. An unknown id is silently ignored (no error). Omitted from the
+        #     request when `nil`.
+        # @param session_id [String, nil] Selects the session the run belongs
+        #     to; an existing session's stored history is loaded into the run.
+        #     The server resolves the session from this, else the chained
+        #     response's session, else the `session_key` conversation, else the
+        #     run id. Omitted from the request when `nil`.
         # @param model [String, nil] Selects a configured `model_routes` alias for
         #     this run. A bare model name is honored only when the server enables
         #     `direct_model_requests`; otherwise it is ignored and the server's
@@ -75,6 +79,9 @@ module HermesAgent
         # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
         # @raise [ConflictError] With {APIError#code} `idempotency_key_conflict`
         #     if `idempotency_key` was already used with a different payload.
+        # @raise [RateLimitError] If the server's cap on concurrent runs is
+        #     reached (`429`). The client retries it first (see
+        #     {Configuration#max_retries}).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(input:, instructions: nil, conversation_history: nil,

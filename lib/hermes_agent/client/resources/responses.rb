@@ -53,18 +53,18 @@ module HermesAgent
         #     conversation's session and scopes the agent's long-term memory.
         #     Omitted from the request when `nil`.
         # @param idempotency_key [String, nil] An idempotency key, sent as the
-        #     `Idempotency-Key` request header. The server caches the result for
-        #     ~5 minutes and replays it for a repeat call carrying the same key
-        #     and an equivalent request, so a retry does not re-run the model.
-        #     The replay is **transparent**: the response is indistinguishable
-        #     from a fresh one (same status, no replay header, and a freshly
-        #     regenerated `id`), so there is no way — here or in the returned
-        #     entity — to tell whether a given call was served from the cache.
-        #     Reusing a key with a *different* request silently recomputes (no
-        #     error) and overwrites the cached entry. Honored only on this
-        #     non-streaming endpoint (not on {#stream_create}). Passing a key also
-        #     makes the call retryable after a dropped connection or timeout (see
-        #     {Configuration#max_retries}). After a read timeout, though, the
+        #     `Idempotency-Key` request header. Keys are durable on the server
+        #     (they survive a restart, and no expiry is documented). A repeat
+        #     call with the same key and payload **replays** the **identical**
+        #     stored response (same `id`) with no new model call. The replay
+        #     carries no replay signal, so the client cannot tell it from a
+        #     fresh result. Streaming and non-streaming calls share one record,
+        #     so a key first used here replays on {#stream_create} and vice
+        #     versa. A key stays spent even after its response is deleted.
+        #     Reusing a key with a different payload raises {ConflictError}.
+        #     Reuse a key only to retry the same request. Passing a key also
+        #     makes the call retryable after a dropped connection or timeout
+        #     (see {Configuration#max_retries}). After a read timeout, though, the
         #     first attempt is usually still running, and the server answers the
         #     retry with a {ConflictError} whose {APIError#code} is
         #     `unknown_execution` rather than a replay.
