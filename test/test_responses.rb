@@ -686,13 +686,12 @@ describe "responses" do
       input = "Invent one surprising sentence about a mountain. Be unpredictable."
       first = client.responses.create(input: input, idempotency_key: key, temperature: 1.3)
       second = client.responses.create(input: input, idempotency_key: key, temperature: 1.3)
-      # The cached agent result is replayed, so the text is identical — yet the
-      # dedup is otherwise transparent: a fresh response id is minted per call.
+      # The replay is the identical stored response: same id, same text.
+      assert_equal(first.id, second.id, "expected the replay to return the original response")
       assert_equal(first.output_text, second.output_text)
-      refute_equal(first.id, second.id, "expected the replayed response to carry a freshly regenerated id")
     ensure
+      # Both calls name one stored response, so delete it once.
       client.responses.delete(first.id) if first&.id
-      client.responses.delete(second.id) if second&.id
     end
   end
 end
