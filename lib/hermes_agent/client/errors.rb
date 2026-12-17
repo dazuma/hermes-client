@@ -15,11 +15,22 @@ module HermesAgent
     # Raised when the client cannot reach the server at all: a socket, DNS, or
     # TLS failure that produced no HTTP response.
     #
+    # The request may or may not have reached the server, so the client
+    # retries it automatically only when it is safe to repeat: a GET, DELETE,
+    # or PATCH, or a POST that carries an `Idempotency-Key` (see
+    # {Configuration#max_retries}). This error reaches the caller once those
+    # retries run out, or at once for any other request.
+    #
     class ConnectionError < Error
     end
 
     ##
     # Raised when a request exceeds the configured open or read timeout.
+    #
+    # As with {ConnectionError}, the request may already have run, so the
+    # client retries it automatically only when it is safe to repeat: a GET,
+    # DELETE, or PATCH, or a POST that carries an `Idempotency-Key` (see
+    # {Configuration#max_retries}).
     #
     class TimeoutError < Error
     end
@@ -252,21 +263,29 @@ module HermesAgent
 
     ##
     # Raised on a `429` response: the request was refused for exceeding a
-    # server-side limit. In practice the server raises this only when a new run
-    # would exceed its fixed ceiling of concurrent runs; the limit clears as
-    # in-flight runs finish, not after a fixed interval.
+    # server-side limit (code `rate_limit_exceeded`). In practice the server
+    # sends this when a new run would exceed its ceiling of concurrent runs;
+    # the limit clears as in-flight runs finish.
     #
-    # The server sends **no `Retry-After` header or other timing hint**, so the
-    # client does not retry automatically — whether and when to retry is left to
-    # the caller. Because the limit is concurrency- rather than time-based, a
-    # short pause (or simply retrying once an in-flight run completes) is more
-    # apt than fixed exponential backoff.
+    # The server refuses the request before admitting it and sends a
+    # `Retry-After` header (see {APIError#retry_after}), so the client retries
+    # a `429` automatically, for any request (see
+    # {Configuration#max_retries}). This error reaches the caller only after
+    # those retries run out.
     #
     class RateLimitError < APIError
     end
 
     ##
     # Raised on a `5xx` response: the server failed to handle the request.
+    #
+    # A `503` (e.g. `gateway_draining`) means the server refused the request
+    # before admitting it, so the client retries it automatically first,
+    # waiting out the `Retry-After` header (see {Configuration#max_retries}).
+    # A `503` marked `x-should-retry: false` (`admission_queued`: the request
+    # was accepted and queued) is raised at once. Other `5xx` statuses, such
+    # as `500` and `502` (`agent_incomplete`, a final result for that turn),
+    # are never retried.
     #
     class ServerError < APIError
     end
