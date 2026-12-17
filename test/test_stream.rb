@@ -164,7 +164,8 @@ describe ::HermesAgent::Client::Stream do
     end
 
     it "merges nothing without name_key" do
-      seen = build_named(["event: tool.started\ndata: {\"n\":1}\n\n"], name_key: nil).map(&:to_h)
+      chunks = ["event: tool.started\ndata: {\"n\":1}\n\n"]
+      seen = ::HermesAgent::Client::Stream.new(chunks, event_class: ::HermesAgent::Client::Entity).map(&:to_h)
       assert_equal([{"n" => 1}], seen)
     end
 
