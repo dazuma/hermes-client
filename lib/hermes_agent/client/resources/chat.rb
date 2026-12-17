@@ -129,7 +129,10 @@ module HermesAgent
         #     `409`, so it is raised while the stream is consumed, after the
         #     opening role chunk has already been yielded (block form) or
         #     returned by `each` (enumerator form). Its {APIError#status} is
-        #     `200`.
+        #     `200`. The rule keys on the chunk's error type
+        #     (`AuthorityRefusal`), so another in-band refusal of that type,
+        #     rare in practice, raises it too with its own reason as the
+        #     {APIError#code}.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def stream_create(messages:, model: nil, provider: nil, model_options: nil,

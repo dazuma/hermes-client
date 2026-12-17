@@ -34,7 +34,8 @@ module HermesAgent
         # Start a run.
         #
         # Returns as soon as the run is accepted; the returned {Entities::Run}
-        # carries only its `run_id` and an initial `status` of `"started"`. Poll
+        # carries only its `run_id` and an initial `status` of `"started"` (or,
+        # on an idempotent replay, the original run's current status). Poll
         # {#get} with that id to follow the run to a terminal status.
         #
         # @param input [String] The user prompt (required).

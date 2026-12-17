@@ -42,6 +42,8 @@ module HermesAgent
       #     name (`nil` for an unnamed frame) and returns the {Entity} subclass
       #     to use, so a single stream can surface heterogeneous event types
       #     (e.g. chat's `hermes.tool.progress` frames vs. completion chunks).
+      #     Only `new(data)` is called on what it returns, so any object that
+      #     builds an event that way also works.
       # @param terminator [String, nil] A sentinel `data` payload that marks
       #     the end of the stream (e.g. `"[DONE]"` for chat completions). The
       #     terminator frame is not yielded. `nil` means the stream simply
@@ -156,7 +158,7 @@ module HermesAgent
       # chooses by event name, otherwise the class itself is used for all.
       #
       # @param name [String, nil] The frame's SSE `event:` name.
-      # @return [Class]
+      # @return [Class, #new]
       #
       def event_class_for(name)
         @event_class.respond_to?(:call) ? @event_class.call(name) : @event_class
