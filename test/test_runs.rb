@@ -690,25 +690,32 @@ describe "runs" do
       end
     end
 
-    TERMINAL_STATUSES = ["completed", "cancelled", "failed"].freeze
+    TERMINAL_STATUSES = ["completed", "cancelled", "failed", "interrupted"].freeze
 
     def poll_until_terminal(run_id, **)
       poll_until(run_id, **) { |run| TERMINAL_STATUSES.include?(run.status) }
     end
 
     it "creates a run and polls it to completion against the live gateway" do
-      created = client.runs.create(input: "Say hello in exactly two words.")
+      # A fresh session key per run, so no stored history carries over.
+      session_key = "hermes-client-test-#{::SecureRandom.hex(8)}"
+      created = client.runs.create(input: "Say hello in exactly two words.", session_key: session_key)
       assert_instance_of(::HermesAgent::Client::Entities::Run, created)
       # Create returns immediately with the minimal accepted run.
       refute_nil(created.run_id)
       assert_equal(created.run_id, created.id)
       assert_equal("started", created.status)
+      assert_equal(false, created.replayed?)
+      # The server echoes the session key in the X-Hermes-Session-Key header.
+      assert_equal(session_key, created.session_key)
 
       run = poll_until_terminal(created.run_id)
       assert_equal(created.run_id, run.run_id)
       assert_equal("hermes.run", run.object)
       assert_equal("completed", run.status)
-      assert_equal("run.completed", run.last_event)
+      refute_nil(run.admission_id)
+      assert_kind_of(::Integer, run.execution_generation)
+      assert_nil(run.session_key)
       refute_empty(run.output)
       assert_instance_of(::HermesAgent::Client::Entities::RunUsage, run.usage)
       assert_operator(run.usage.total_tokens, :>, 0)
@@ -722,10 +729,12 @@ describe "runs" do
       created = client.runs.create(
         input: "Please run the shell command 'sleep 10' in the terminal, then tell me it finished."
       )
-      ack = client.runs.stop(created.run_id)
-      assert_instance_of(::HermesAgent::Client::Entities::RunStop, ack)
-      assert_equal(created.run_id, ack.run_id)
-      assert_equal("stopping", ack.status)
+      stopped = client.runs.stop(created.run_id)
+      assert_instance_of(::HermesAgent::Client::Entities::Run, stopped)
+      assert_equal(created.run_id, stopped.run_id)
+      # A live run acknowledges "stopping"; a stop that lands while the run is
+      # still queued cancels it at once and returns the full projection.
+      assert_includes(["stopping", "cancelled"], stopped.status)
 
       # Stop is cooperative: the run then resolves to a terminal cancelled.
       run = poll_until_terminal(created.run_id)
@@ -742,9 +751,22 @@ describe "runs" do
       refute_empty(events)
       assert_instance_of(::HermesAgent::Client::Entities::RunEvent, terminal)
       assert_equal("run.completed", terminal.event)
+      assert_equal(true, terminal.completed?)
       refute_empty(terminal.output)
       assert_instance_of(::HermesAgent::Client::Entities::RunUsage, terminal.usage)
       assert_operator(terminal.usage.total_tokens, :>, 0)
+
+      # Resume: re-read the same run's backlog after its first event. No new
+      # model call; the backlog is replayed from the server's event buffer.
+      seqs = events.map(&:seq)
+      assert_operator(seqs.size, :>=, 2)
+      resumed_seqs = []
+      resumed_terminal = client.runs.stream_events(created.run_id, after: seqs.first) do |event|
+        resumed_seqs << event.seq
+      end
+      assert_equal(seqs.drop(1), resumed_seqs)
+      assert_equal(terminal.event, resumed_terminal.event)
+      assert_equal(terminal.seq, resumed_terminal.seq)
     end
 
     it "raises NotFoundError when getting an unknown run id" do
