@@ -1385,7 +1385,7 @@ says so. `refresh: true` probes custom endpoints and fetches pricing live
   - `limit` → **`ProviderLimit`**: `scope`, `resets_at`, and `models` (a raw
     `Hash<String, String>` of model id → ISO-8601 time).
   - `pricing` → `Hash<String, ModelPricing>` keyed by model id: `input`,
-    `output`, `cache`, `free`.
+    `output`, `cache`, and strict `free?` (always sent).
   - Timestamps stay strings, as everywhere else in the client.
   - The `nous`-row-only fields (`plan_usage`, `free_tier`, `pricing_pending`,
     `unavailable_models`, `usage_multipliers`, …) are not modeled; they stay
