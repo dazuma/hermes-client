@@ -20,59 +20,78 @@ describe ::HermesAgent::Client::Entities::RunUsage do
   end
 end
 
+describe ::HermesAgent::Client::Entities::RunRuntime do
+  it "reads the runtime fields" do
+    runtime = ::HermesAgent::Client::Entities::RunRuntime.new(
+      "provider" => "anthropic", "model" => "claude-sonnet-5-5", "route_source" => "global"
+    )
+    assert_equal("anthropic", runtime.provider)
+    assert_equal("claude-sonnet-5-5", runtime.model)
+    assert_equal("global", runtime.route_source)
+  end
+
+  it "returns nil for fields when absent" do
+    runtime = ::HermesAgent::Client::Entities::RunRuntime.new({})
+    assert_nil(runtime.provider)
+    assert_nil(runtime.model)
+    assert_nil(runtime.route_source)
+  end
+end
+
 describe ::HermesAgent::Client::Entities::Run do
   let(:completed_run) do
     {
       "object" => "hermes.run",
-      "run_id" => "run_0591466636124693b94936a2314f20e5",
-      "status" => "completed",
-      "updated_at" => 1_779_510_798.6846,
-      "created_at" => 1_779_510_796.504134,
-      "session_id" => "run_0591466636124693b94936a2314f20e5",
       "model" => "hermes-test",
-      "last_event" => "run.completed",
+      "runtime" => {"provider" => "", "model" => "", "route_source" => "global"},
+      "created_at" => 1_796_609_147.5735528,
+      "pending_controls" => [],
+      "run_id" => "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
+      "status" => "completed",
+      "session_id" => "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
+      "admission_id" => "5353b849525949098cbb247f9c0aef71",
+      "execution_generation" => 1,
       "output" => "hello",
-      "usage" => {"input_tokens" => 14_010, "output_tokens" => 1, "total_tokens" => 14_011},
+      "usage" => {"input_tokens" => 15_540, "output_tokens" => 4, "total_tokens" => 15_544},
     }
   end
-  # The minimal shape returned by create (HTTP 202): only run_id + status.
+  # The minimal shape returned by create (HTTP 202).
   let(:created_run) do
-    {"run_id" => "run_0591466636124693b94936a2314f20e5", "status" => "started"}
+    {"run_id" => "run_4cf204c0a92e4ca0b4b7c1ad8c24e119", "status" => "started", "replayed" => false}
   end
-  # The shape after a stop resolves: output and usage are absent.
-  let(:cancelled_run) do
+  # A run with a tool in flight: output/usage are empty, progress_at/tool present.
+  let(:running_run) do
     {
       "object" => "hermes.run",
-      "run_id" => "run_0591466636124693b94936a2314f20e5",
-      "status" => "cancelled",
-      "last_event" => "run.cancelled",
+      "run_id" => "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
+      "status" => "running",
+      "output" => "",
+      "usage" => {},
+      "progress_at" => 1_796_609_150.25,
+      "tool" => "terminal",
     }
   end
-  # A failed run: like cancelled (no output/usage) plus an error string.
+  # A failed run: output carries a user-facing message, usage is all zeros.
   let(:failed_run) do
     {
       "object" => "hermes.run",
-      "run_id" => "run_0591466636124693b94936a2314f20e5",
+      "run_id" => "run_4cf204c0a92e4ca0b4b7c1ad8c24e119",
       "status" => "failed",
-      "updated_at" => 1_779_510_798.6846,
-      "created_at" => 1_779_510_796.504134,
-      "session_id" => "run_0591466636124693b94936a2314f20e5",
-      "model" => "hermes-test",
-      "error" => "Gemini HTTP 400 (INVALID_ARGUMENT): API key not valid. Please pass a valid API key.",
-      "last_event" => "run.failed",
+      "output" => "Anthropic rejected your API key, so the model can't be reached.",
+      "usage" => {"input_tokens" => 0, "output_tokens" => 0, "total_tokens" => 0},
     }
   end
 
   it "reads the scalar fields" do
     run = ::HermesAgent::Client::Entities::Run.new(completed_run)
     assert_equal("hermes.run", run.object)
-    assert_equal("run_0591466636124693b94936a2314f20e5", run.run_id)
+    assert_equal("run_4cf204c0a92e4ca0b4b7c1ad8c24e119", run.run_id)
     assert_equal("completed", run.status)
-    assert_in_delta(1_779_510_796.504134, run.created_at)
-    assert_in_delta(1_779_510_798.6846, run.updated_at)
-    assert_equal("run_0591466636124693b94936a2314f20e5", run.session_id)
+    assert_in_delta(1_796_609_147.5735528, run.created_at)
+    assert_equal("run_4cf204c0a92e4ca0b4b7c1ad8c24e119", run.session_id)
     assert_equal("hermes-test", run.model)
-    assert_equal("run.completed", run.last_event)
+    assert_equal("5353b849525949098cbb247f9c0aef71", run.admission_id)
+    assert_equal(1, run.execution_generation)
     assert_equal("hello", run.output)
   end
 
@@ -84,52 +103,101 @@ describe ::HermesAgent::Client::Entities::Run do
   it "wraps usage in a RunUsage" do
     run = ::HermesAgent::Client::Entities::Run.new(completed_run)
     assert_instance_of(::HermesAgent::Client::Entities::RunUsage, run.usage)
-    assert_equal(14_011, run.usage.total_tokens)
+    assert_equal(15_544, run.usage.total_tokens)
+  end
+
+  it "wraps runtime in a RunRuntime" do
+    run = ::HermesAgent::Client::Entities::Run.new(completed_run)
+    assert_instance_of(::HermesAgent::Client::Entities::RunRuntime, run.runtime)
+    assert_equal("global", run.runtime.route_source)
+    assert_equal("", run.runtime.provider)
+  end
+
+  it "returns nil runtime when absent" do
+    assert_nil(::HermesAgent::Client::Entities::Run.new(created_run).runtime)
+  end
+
+  it "reads progress_at and tool while a tool is active" do
+    run = ::HermesAgent::Client::Entities::Run.new(running_run)
+    assert_in_delta(1_796_609_150.25, run.progress_at)
+    assert_equal("terminal", run.tool)
+  end
+
+  it "returns an empty output and an all-nil RunUsage while running" do
+    run = ::HermesAgent::Client::Entities::Run.new(running_run)
+    assert_equal("", run.output)
+    assert_instance_of(::HermesAgent::Client::Entities::RunUsage, run.usage)
+    assert_nil(run.usage.total_tokens)
+  end
+
+  it "reads the failure message from output on a failed run" do
+    run = ::HermesAgent::Client::Entities::Run.new(failed_run)
+    assert_equal("failed", run.status)
+    assert_equal("Anthropic rejected your API key, so the model can't be reached.", run.output)
+    assert_equal(0, run.usage.total_tokens)
   end
 
   it "tolerates the minimal create shape" do
     run = ::HermesAgent::Client::Entities::Run.new(created_run)
-    assert_equal("run_0591466636124693b94936a2314f20e5", run.run_id)
+    assert_equal("run_4cf204c0a92e4ca0b4b7c1ad8c24e119", run.run_id)
     assert_equal("started", run.status)
     assert_nil(run.output)
     assert_nil(run.usage)
+    assert_nil(run.admission_id)
+    assert_nil(run.progress_at)
+    assert_nil(run.tool)
   end
 
-  it "returns nil for output and usage when absent (e.g. cancelled)" do
-    run = ::HermesAgent::Client::Entities::Run.new(cancelled_run)
-    assert_nil(run.output)
-    assert_nil(run.usage)
+  it "reads replayed? as a nilable passthrough" do
+    assert_equal(false, ::HermesAgent::Client::Entities::Run.new(created_run).replayed?)
+    assert_equal(true, ::HermesAgent::Client::Entities::Run.new(created_run.merge("replayed" => true)).replayed?)
+    assert_nil(::HermesAgent::Client::Entities::Run.new(completed_run).replayed?)
   end
 
-  it "reads the error message and omits output/usage on a failed run" do
-    run = ::HermesAgent::Client::Entities::Run.new(failed_run)
-    assert_equal("failed", run.status)
-    assert_equal(
-      "Gemini HTTP 400 (INVALID_ARGUMENT): API key not valid. Please pass a valid API key.",
-      run.error
-    )
-    assert_equal("run.failed", run.last_event)
-    assert_nil(run.output)
-    assert_nil(run.usage)
-  end
-
-  it "returns nil error on a non-failed run" do
+  it "has no readers for the fields removed in Hermes v0.23" do
     run = ::HermesAgent::Client::Entities::Run.new(completed_run)
-    assert_nil(run.error)
+    refute_respond_to(run, :updated_at)
+    refute_respond_to(run, :last_event)
+    refute_respond_to(run, :error)
+  end
+
+  describe "session_key" do
+    it "defaults to nil" do
+      assert_nil(::HermesAgent::Client::Entities::Run.new(created_run).session_key)
+    end
+
+    it "reads the header-sourced session key, keeping it out of the payload" do
+      run = ::HermesAgent::Client::Entities::Run.new(created_run, session_key: "skey-1")
+      assert_equal("skey-1", run.session_key)
+      assert_equal(created_run, run.to_h)
+      assert_nil(run["session_key"])
+    end
+
+    it "keeps session_id a body reader" do
+      run = ::HermesAgent::Client::Entities::Run.new(completed_run, session_key: "skey-1")
+      assert_equal("run_4cf204c0a92e4ca0b4b7c1ad8c24e119", run.session_id)
+    end
+
+    it "participates in equality and hash" do
+      a = ::HermesAgent::Client::Entities::Run.new(created_run, session_key: "skey-1")
+      b = ::HermesAgent::Client::Entities::Run.new(created_run, session_key: "skey-1")
+      c = ::HermesAgent::Client::Entities::Run.new(created_run, session_key: "skey-2")
+      d = ::HermesAgent::Client::Entities::Run.new(created_run)
+      assert_equal(a, b)
+      assert_equal(a.hash, b.hash)
+      refute_equal(a, c)
+      refute_equal(a, d)
+    end
+
+    it "is frozen" do
+      assert_predicate(::HermesAgent::Client::Entities::Run.new(created_run, session_key: "k"), :frozen?)
+    end
   end
 end
 
-describe ::HermesAgent::Client::Entities::RunStop do
-  it "reads the run_id and status" do
-    ack = ::HermesAgent::Client::Entities::RunStop.new("run_id" => "run_1", "status" => "stopping")
-    assert_equal("run_1", ack.run_id)
-    assert_equal("stopping", ack.status)
-  end
-
-  it "returns nil for fields when absent" do
-    ack = ::HermesAgent::Client::Entities::RunStop.new({})
-    assert_nil(ack.run_id)
-    assert_nil(ack.status)
+describe "RunStop" do
+  it "no longer exists (stop returns a Run)" do
+    refute(::HermesAgent::Client::Entities.const_defined?(:RunStop, false))
   end
 end
 
@@ -158,7 +226,7 @@ describe ::HermesAgent::Client::Resources::Runs do
     ::HermesAgent::Tests::FakeTransport.new("run_id" => "run_1", "status" => "started")
   end
   let(:stop_transport) do
-    ::HermesAgent::Tests::FakeTransport.new("run_id" => "run_1", "status" => "stopping")
+    ::HermesAgent::Tests::FakeTransport.new("run_id" => "run_1", "status" => "stopping", "admission_id" => "adm_1")
   end
   let(:approval_transport) do
     ::HermesAgent::Tests::FakeTransport.new(
@@ -257,6 +325,21 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("started", run.status)
   end
 
+  it "reads the echoed X-Hermes-Session-Key response header onto Run#session_key" do
+    keyed = ::HermesAgent::Tests::FakeTransport.new(
+      {"run_id" => "run_1", "status" => "started", "replayed" => false}, [],
+      {"x-hermes-session-key" => "skey-1"}
+    )
+    run = ::HermesAgent::Client::Resources::Runs.new(keyed).create(input: "hi", session_key: "skey-1")
+    assert_equal("skey-1", run.session_key)
+    assert_equal({"run_id" => "run_1", "status" => "started", "replayed" => false}, run.to_h)
+  end
+
+  it "returns a nil session_key on create when the header is absent" do
+    run = ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi")
+    assert_nil(run.session_key)
+  end
+
   it "gets a run by id and wraps it in a Run entity" do
     getter = ::HermesAgent::Tests::FakeTransport.new("run_id" => "run_1", "status" => "completed")
     run = ::HermesAgent::Client::Resources::Runs.new(getter).get("run_1")
@@ -270,11 +353,13 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("/v1/runs/run_1/stop", stop_transport.requested_path)
   end
 
-  it "wraps the stop response in a RunStop entity" do
-    ack = ::HermesAgent::Client::Resources::Runs.new(stop_transport).stop("run_1")
-    assert_instance_of(::HermesAgent::Client::Entities::RunStop, ack)
-    assert_equal("run_1", ack.run_id)
-    assert_equal("stopping", ack.status)
+  it "wraps the stop response in a Run entity" do
+    run = ::HermesAgent::Client::Resources::Runs.new(stop_transport).stop("run_1")
+    assert_instance_of(::HermesAgent::Client::Entities::Run, run)
+    assert_equal("run_1", run.run_id)
+    assert_equal("stopping", run.status)
+    assert_equal("adm_1", run.admission_id)
+    assert_nil(run.session_key)
   end
 
   it "posts to the /v1/runs/{id}/approval path with the choice" do
@@ -295,27 +380,31 @@ end
 describe ::HermesAgent::Client::Entities::RunEvent do
   it "reads the common envelope fields" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
-      "event" => "message.delta", "run_id" => "run_1", "timestamp" => 1_779_510_796.5
+      "event" => "message.delta", "run_id" => "run_1", "timestamp" => 1_779_510_796.5, "seq" => 4
     )
     assert_equal("message.delta", event.event)
     assert_equal("run_1", event.run_id)
     assert_in_delta(1_779_510_796.5, event.timestamp)
+    assert_equal(4, event.seq)
   end
 
   it "reads a tool.started event" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
-      "event" => "tool.started", "tool" => "terminal", "preview" => "sleep 10"
+      "event" => "tool.started", "tool" => "terminal", "preview" => "sleep 10", "tool_call_id" => "toolu_01"
     )
     assert_equal("terminal", event.tool)
     assert_equal("sleep 10", event.preview)
+    assert_equal("toolu_01", event.tool_call_id)
   end
 
   it "reads a tool.completed event, including the error result flag" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
-      "event" => "tool.completed", "tool" => "terminal", "duration" => 0.42, "error" => false
+      "event" => "tool.completed", "tool" => "terminal", "duration" => 0, "error" => false,
+      "tool_call_id" => "toolu_01", "preview" => ""
     )
     assert_equal("terminal", event.tool)
-    assert_in_delta(0.42, event.duration)
+    assert_equal(0, event.duration)
+    assert_equal("toolu_01", event.tool_call_id)
     assert_equal(false, event.error?)
     # The boolean tool-result flag does not leak through the string #error reader.
     assert_nil(event.error)
@@ -326,19 +415,60 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_equal("Hel", event.delta)
   end
 
-  it "reads a reasoning.available event" do
-    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "reasoning.available", "text" => "because")
-    assert_equal("because", event.text)
-  end
-
   it "reads a run.completed event, wrapping usage in a RunUsage" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
       "event" => "run.completed", "output" => "Hello",
-      "usage" => {"input_tokens" => 10, "output_tokens" => 1, "total_tokens" => 11}
+      "usage" => {"input_tokens" => 10, "output_tokens" => 1, "total_tokens" => 11},
+      "runtime" => {"provider" => "anthropic", "model" => "claude-sonnet-5-5", "route_source" => "global"},
+      "completed" => true, "partial" => false, "interrupted" => false
     )
     assert_equal("Hello", event.output)
     assert_instance_of(::HermesAgent::Client::Entities::RunUsage, event.usage)
     assert_equal(11, event.usage.total_tokens)
+    assert_instance_of(::HermesAgent::Client::Entities::RunRuntime, event.runtime)
+    assert_equal("anthropic", event.runtime.provider)
+    assert_equal(true, event.completed?)
+    assert_equal(false, event.partial?)
+    assert_equal(false, event.interrupted?)
+    assert_nil(event.pending_steer)
+  end
+
+  it "reads a run.cancelled event's exit reason and leftover steer" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new(
+      "event" => "run.cancelled", "completed" => false, "partial" => false, "interrupted" => true,
+      "turn_exit_reason" => "interrupted_by_user", "pending_steer" => "also check the logs"
+    )
+    assert_equal(false, event.completed?)
+    assert_equal(true, event.interrupted?)
+    assert_equal("interrupted_by_user", event.turn_exit_reason)
+    assert_equal("also check the logs", event.pending_steer)
+  end
+
+  it "reads a run.interrupted event's error message" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.interrupted", "error" => "gateway shutdown")
+    assert_equal("gateway shutdown", event.error)
+    assert_nil(event.error?)
+  end
+
+  it "reads a run.queued event's message" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.queued", "message" => "Queued behind 1 run")
+    assert_equal("Queued behind 1 run", event.message)
+  end
+
+  it "reads a replay.truncated event, which has no seq" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new(
+      "event" => "replay.truncated", "run_id" => "run_1", "timestamp" => 1.0,
+      "oldest_retained_seq" => 40, "requested_seq" => 3
+    )
+    assert_equal(40, event.oldest_retained_seq)
+    assert_equal(3, event.requested_seq)
+    assert_nil(event.seq)
+  end
+
+  it "returns nil requested_seq on a replay.truncated event without a resume point" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "replay.truncated", "oldest_retained_seq" => 40)
+    assert_equal(40, event.oldest_retained_seq)
+    assert_nil(event.requested_seq)
   end
 
   it "reads a run.failed event's error message as a string" do
@@ -357,22 +487,17 @@ describe ::HermesAgent::Client::Entities::RunEvent do
 
   it "reads an approval.request event" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
-      "event" => "approval.request", "command" => "rm -rf /tmp/x", "pattern_key" => "rm",
-      "pattern_keys" => ["rm", "rm_rf"], "description" => "Delete files",
-      "choices" => ["once", "session", "always", "deny"]
+      "event" => "approval.request", "command" => "rm -rf /tmp/x", "description" => "Delete files",
+      "choices" => ["once", "deny", "session", "always"]
     )
     assert_equal("rm -rf /tmp/x", event.command)
-    assert_equal("rm", event.pattern_key)
-    assert_equal(["rm", "rm_rf"], event.pattern_keys)
     assert_equal("Delete files", event.description)
-    assert_equal(["once", "session", "always", "deny"], event.choices)
+    assert_equal(["once", "deny", "session", "always"], event.choices)
   end
 
-  it "reads an approval.responded event" do
-    event = ::HermesAgent::Client::Entities::RunEvent.new("event" => "approval.responded", "choice" => "deny",
-                                                          "resolved" => 1)
-    assert_equal("deny", event.choice)
-    assert_equal(1, event.resolved)
+  it "has no readers for the fields removed in Hermes v0.23" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new({})
+    [:text, :pattern_key, :pattern_keys, :choice, :resolved].each { |name| refute_respond_to(event, name) }
   end
 
   it "returns nil for fields when absent" do
@@ -383,8 +508,18 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_nil(event.tool)
     assert_nil(event.error?)
     assert_nil(event.error)
-    assert_nil(event.pattern_keys)
     assert_nil(event.choices)
+    assert_nil(event.seq)
+    assert_nil(event.tool_call_id)
+    assert_nil(event.completed?)
+    assert_nil(event.partial?)
+    assert_nil(event.interrupted?)
+    assert_nil(event.turn_exit_reason)
+    assert_nil(event.runtime)
+    assert_nil(event.pending_steer)
+    assert_nil(event.message)
+    assert_nil(event.oldest_retained_seq)
+    assert_nil(event.requested_seq)
   end
 
   describe ".terminal" do
@@ -423,6 +558,61 @@ describe "Resources::Runs#stream_events" do
   it "gets the run's events path" do
     ::HermesAgent::Client::Resources::Runs.new(transport).stream_events("run_1").result
     assert_equal("/v1/runs/run_1/events", transport.requested_path)
+  end
+
+  it "sends no query string when after is nil" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).stream_events("run_1", after: nil).result
+    assert_equal("/v1/runs/run_1/events", transport.requested_path)
+  end
+
+  it "resumes after a seq with the last_seq query parameter" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).stream_events("run_1", after: 5).result
+    assert_equal("/v1/runs/run_1/events?last_seq=5", transport.requested_path)
+  end
+
+  it "returns a nil result when the stream ends with no terminal event" do
+    chunks = [
+      frame("event" => "message.delta", "run_id" => "run_1", "seq" => 0, "delta" => "Hel"),
+      frame("event" => "message.delta", "run_id" => "run_1", "seq" => 1, "delta" => "lo"),
+    ]
+    fake = ::HermesAgent::Tests::FakeTransport.new({}, chunks)
+    terminal = ::HermesAgent::Client::Resources::Runs.new(fake).stream_events("run_1") { |_event| nil }
+    assert_nil(terminal)
+  end
+
+  it "returns the terminal event of a resumed stream" do
+    chunks = [
+      ": open\n\n",
+      "id: 3\n#{frame('event' => 'message.delta', 'run_id' => 'run_1', 'seq' => 3, 'delta' => 'lo')}",
+      "id: 4\n#{frame('event' => 'run.completed', 'run_id' => 'run_1', 'seq' => 4, 'output' => 'Hello')}",
+      ": stream closed\n\n",
+    ]
+    fake = ::HermesAgent::Tests::FakeTransport.new({}, chunks)
+    seqs = []
+    terminal = ::HermesAgent::Client::Resources::Runs.new(fake).stream_events("run_1", after: 2) do |event|
+      seqs << event.seq
+    end
+    assert_equal([3, 4], seqs)
+    assert_equal("run.completed", terminal.event)
+    assert_equal(4, terminal.seq)
+  end
+
+  it "yields a replay.truncated event as an ordinary event" do
+    chunks = [
+      frame("event" => "replay.truncated", "run_id" => "run_1", "timestamp" => 1.0,
+            "oldest_retained_seq" => 40, "requested_seq" => 3),
+      "id: 40\n#{frame('event' => 'run.completed', 'run_id' => 'run_1', 'seq' => 40, 'output' => 'Hello')}",
+    ]
+    fake = ::HermesAgent::Tests::FakeTransport.new({}, chunks)
+    events = []
+    terminal = ::HermesAgent::Client::Resources::Runs.new(fake).stream_events("run_1", after: 3) do |event|
+      events << event
+    end
+    assert_equal("replay.truncated", events.first.event)
+    assert_equal(40, events.first.oldest_retained_seq)
+    assert_equal(3, events.first.requested_seq)
+    assert_nil(events.first.seq)
+    assert_equal("run.completed", terminal.event)
   end
 
   it "yields RunEvent events and returns the terminal event (block form)" do
