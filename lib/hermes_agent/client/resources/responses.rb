@@ -33,6 +33,7 @@ module HermesAgent
         EVENT_CLASS = lambda do |name|
           name == STATUS_EVENT ? Entities::StreamStatus : Entities::ResponseStreamEvent
         end
+        private_constant :EVENT_CLASS
 
         ##
         # Create the resource.

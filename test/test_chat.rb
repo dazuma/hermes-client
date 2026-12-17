@@ -308,6 +308,14 @@ describe ::HermesAgent::Client::Entities::ChatApprovalRequest do
     refute(request.to_h.key?("prompt_id"))
   end
 
+  it "keeps a prompt_id and kind the frame already carries" do
+    runs_style = ::HermesAgent::Client::Entities::ChatApprovalRequest.new(
+      "prompt_id" => "p7", "kind" => "approval", "execution_generation" => 2
+    )
+    assert_equal("p7", runs_style.prompt.prompt_id)
+    assert_equal("approval", runs_style.prompt.kind)
+  end
+
   it "returns nil for envelope fields when absent, and still builds an approval prompt" do
     empty = ::HermesAgent::Client::Entities::ChatApprovalRequest.new({})
     assert_nil(empty.event)
@@ -768,6 +776,9 @@ describe "chat" do
     it "streams a chat turn against the live gateway" do
       deltas = []
       completion = client.chat.stream_create(messages: [{role: "user", content: "Count: one two three"}]) do |event|
+        # A situational hermes.status notice may interleave; only chunks carry text.
+        next if event.is_a?(::HermesAgent::Client::Entities::StreamStatus)
+
         assert_instance_of(::HermesAgent::Client::Entities::ChatCompletionChunk, event)
         deltas << event.delta
       end

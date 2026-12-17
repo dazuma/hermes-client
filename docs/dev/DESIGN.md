@@ -271,7 +271,7 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
       auto-recovery, model fallback, compaction); not assistant output and
       not a run/response status. Named `StreamStatus`, not `HermesStatus`,
       because bare "status" collides with run/response status.
-  - **Responses** uses a callable too (`Resources::Responses::EVENT_CLASS`):
+  - **Responses** uses a callable too (a private `EVENT_CLASS` constant):
     `hermes.status` → **`StreamStatus`** (it has no `type` and no
     `sequence_number`, so it is not a `ResponseStreamEvent`), every other name
     (and unnamed) → **`ResponseStreamEvent`**. Its frames carry an SSE

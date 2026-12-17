@@ -330,14 +330,14 @@ module HermesAgent
         ##
         # The approval prompt, as a {RunPrompt} built from a normalized copy of
         # this frame: `prompt_id` is taken from the frame's `request_id`, and
-        # `kind` is `"approval"`. Pass it to
+        # `kind` defaults to `"approval"`. Pass it to
         # {Resources::Runs#respond_approval} with {#run_id}.
         # @return [RunPrompt]
         #
         def prompt
           data = to_h.dup
-          data["prompt_id"] = data.delete("request_id")
-          data["kind"] = "approval"
+          data["prompt_id"] = data.delete("request_id") if data.key?("request_id")
+          data["kind"] ||= "approval"
           RunPrompt.new(data)
         end
       end
