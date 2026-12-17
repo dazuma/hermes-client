@@ -78,9 +78,17 @@ module HermesAgent
         # @param extra [Hash] Additional request-body fields (e.g. sampling
         #     parameters) merged into the body as-is.
         # @return [Entities::ChatCompletion] The completion, carrying the
-        #     session headers returned by the server.
+        #     session headers returned by the server. A partial turn that still
+        #     produced text (e.g. truncated output, or an exhausted iteration
+        #     budget) is returned, not raised: check its
+        #     {Entities::ChatCompletion#hermes} (set only when the turn did not
+        #     complete cleanly) and its choice's `finish_reason`.
         # @raise [ConflictError] With {APIError#code} `admission_conflict` if
         #     `idempotency_key` was already used with a different payload.
+        # @raise [ServerError] With {APIError#status} `502` and {APIError#code}
+        #     `agent_incomplete` if the turn failed or was cut short without
+        #     producing any text. The outcome flags are in the error payload's
+        #     `hermes` object (`error.error["hermes"]`). A `502` is not retried.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(messages:, model: nil, provider: nil, model_options: nil,
@@ -116,6 +124,16 @@ module HermesAgent
         # {Entities::ChatCompletion} is returned once the stream closes. Without
         # a block, a {Stream} is returned for the caller to iterate; its
         # {Stream#result} is the assembled completion.
+        #
+        # Reasoning, when the model emits it, arrives on its own chunks
+        # ({Entities::ChatCompletionChunk#reasoning_delta}) and is assembled
+        # into the message's `reasoning_content`, apart from the reply text.
+        #
+        # An in-band turn failure does **not** raise (the one exception is an
+        # idempotency key conflict; see below). The stream ends normally, and
+        # the failure is reported on the assembled completion: check its
+        # {Entities::ChatCompletion#hermes}, {Entities::ChatCompletion#error},
+        # and the choice's `finish_reason` (anything but `"stop"`).
         #
         # @param messages [Array<Hash>] The OpenAI-style message array (see
         #     {#create}).

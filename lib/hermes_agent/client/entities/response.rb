@@ -87,17 +87,20 @@ module HermesAgent
       ##
       # One item in a {Response}'s `output` array. The output is heterogeneous:
       # an item's `type` selects which readers are meaningful. Observed types
-      # are `"message"` (an assistant reply, with {#role} and {#content}),
-      # `"function_call"` (a tool invocation, with {#name}, {#arguments}, and
-      # {#call_id}), and `"function_call_output"` (a tool result, with
-      # {#call_id}, {#output}, and {#output_text}). Readers for fields that do
-      # not apply to the item's type return `nil`. {#id} and {#status} are
-      # populated only on items carried by streaming `response.output_item.*`
-      # events, not on items read off a final {Response}.
+      # are `"message"` (an assistant reply, with {#role}, {#content}, and
+      # {#text}), `"reasoning"` (one burst of the model's reasoning, with
+      # {#summary} and {#summary_text}), `"function_call"` (a tool invocation,
+      # with {#name}, {#arguments}, and {#call_id}), and
+      # `"function_call_output"` (a tool result, with {#call_id}, {#output},
+      # and {#output_text}). A streamed turn may also carry mid-turn
+      # commentary: a `message` item whose {#phase} is `"commentary"`, which
+      # {Response#output_text} leaves out. Readers for fields that do not
+      # apply to the item's type return `nil`. {#id} and {#status} are
+      # optional everywhere (see {#id}).
       #
       class ResponseOutputItem < Entity
         ##
-        # The item type: `"message"`, `"function_call"`, or
+        # The item type: `"message"`, `"reasoning"`, `"function_call"`, or
         # `"function_call_output"`.
         # @return [String, nil]
         #
@@ -106,9 +109,13 @@ module HermesAgent
         end
 
         ##
-        # The item id (`"msg_…"`, `"fc_…"`, or `"fco_…"`). Present on items
-        # carried by streaming `response.output_item.*` events; `nil` for items
-        # read off a final {Response}'s `output` (the server omits it there).
+        # The item id (`"msg_…"`, `"rs_…"`, `"fc_…"`, or `"fco_…"`). Treat it
+        # as optional everywhere. It is present on items carried by streaming
+        # `response.output_item.*` events, and on the tool items of a
+        # non-streaming {Response}; a `message` item gets one only when the
+        # response was created with an idempotency key. It is absent from the
+        # `output` of a streamed turn's final response (and from a later `GET`
+        # of it) unless the turn was created with an idempotency key.
         # @return [String, nil]
         #
         def id
@@ -117,9 +124,9 @@ module HermesAgent
 
         ##
         # The item lifecycle status, e.g. `"in_progress"` or `"completed"`.
-        # Present on items carried by streaming `response.output_item.*` events;
-        # `nil` for items read off a final {Response}'s `output`. Like all such
-        # statuses it is a lifecycle marker, not a success signal.
+        # Treat it as optional everywhere, like {#id}: present on streamed
+        # items and on the tool items of a non-streaming {Response}. Like all
+        # such statuses it is a lifecycle marker, not a success signal.
         # @return [String, nil]
         #
         def status
@@ -300,7 +307,10 @@ module HermesAgent
         end
 
         ##
-        # The response status, e.g. `"completed"` or `"in_progress"`.
+        # The response status: `"completed"`, `"failed"` (see {#error}),
+        # `"incomplete"`, or `"cancelled"`, or `"in_progress"` on a `GET`
+        # made while a streaming turn is still running. A failed turn is
+        # reported here, not raised.
         # @return [String, nil]
         #
         def status
@@ -385,6 +395,20 @@ module HermesAgent
       # `response.completed` (terminal; there is no `[DONE]` sentinel). Which
       # readers are meaningful depends on {#type}; the rest return `nil`.
       #
+      # When the model reasons, each burst is a `reasoning` output item,
+      # streamed as `response.output_item.added` →
+      # `response.reasoning_summary_part.added` →
+      # `response.reasoning_summary_text.delta` (one per delta) →
+      # `response.reasoning_summary_text.done` →
+      # `response.reasoning_summary_part.done` →
+      # `response.output_item.done`. These events carry {#item_id},
+      # {#output_index}, and {#summary_index}; {#delta} and {#text} serve the
+      # `reasoning_summary_text.*` events as they do the `output_text.*`
+      # ones, and {#part} carries the summary part on the
+      # `reasoning_summary_part.*` events. A streamed turn may also carry
+      # mid-turn commentary as a `message` item whose
+      # {ResponseOutputItem#phase} is `"commentary"`.
+      #
       class ResponseStreamEvent < Entity
         ##
         # The event type, e.g. `"response.output_text.delta"` or
@@ -404,7 +428,8 @@ module HermesAgent
         end
 
         ##
-        # The incremental text on a `response.output_text.delta` event.
+        # The incremental text on a `response.output_text.delta` or
+        # `response.reasoning_summary_text.delta` event.
         # @return [String, nil]
         #
         def delta
@@ -412,7 +437,8 @@ module HermesAgent
         end
 
         ##
-        # The assembled text on a `response.output_text.done` event.
+        # The assembled text on a `response.output_text.done` or
+        # `response.reasoning_summary_text.done` event.
         # @return [String, nil]
         #
         def text
@@ -420,8 +446,8 @@ module HermesAgent
         end
 
         ##
-        # The id of the output item a text delta/done event applies to
-        # (`"msg_…"`).
+        # The id of the output item a text or reasoning-summary event applies to
+        # (`"msg_…"` or `"rs_…"`).
         # @return [String, nil]
         #
         def item_id
