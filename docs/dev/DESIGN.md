@@ -55,9 +55,10 @@ lib/hermes_agent/client/
   resources/          # one file per resource group, under Client::Resources
     chat.rb, responses.rb, runs.rb, jobs.rb,
     models.rb, capabilities.rb, health.rb,
-    skills.rb, toolsets.rb, model_catalog.rb
+    skills.rb, toolsets.rb, model_catalog.rb, sessions.rb
   entities/           # response wrappers under Client::Entities
-    chat_completion.rb, response.rb, run.rb, job.rb, model.rb, ...
+    chat_completion.rb, response.rb, run.rb, job.rb, model.rb,
+    session.rb, transcript_message.rb, ...
 ```
 
 ### Request parameters
@@ -175,9 +176,9 @@ hasn't reached, whereas under `:latest` every new message shifts the offsets.
   absorbs the repeat, but a session can be skipped. The server offers no cursor
   or snapshot, so the client cannot prevent this.
 
-Resource method names and filter keywords (e.g. the sessions list's `source:`
-and `include_children:`, and the transcript method) belong to the sessions
-resource design.
+The sessions methods that return a `Page` (`client.sessions.list` and
+`client.sessions.transcript`) and their filter keywords are specified under
+Resource API › `client.sessions`.
 
 ### Naming: resource accessors
 
@@ -1007,6 +1008,135 @@ against the live `hermes-test` gateway):
 - **Bare durations are recurring:** a `"30m"` schedule parses to an `interval`
   (it was one-shot before v0.23); `"in 2h"` is the one-shot relative form.
 
+### `client.sessions` — sessions (`/api/sessions*`)
+
+```ruby
+client.sessions.list(limit: 50, offset: 0,          # GET    /api/sessions             => Page<Session>
+                     source: nil, include_children: nil,
+                     title: nil, include_hidden: nil)
+client.sessions.create(id: nil, title: nil,         # POST   /api/sessions             => Session
+                       system_prompt: nil,
+                       model: nil, provider: nil, **extra)
+client.sessions.get(id)                             # GET    /api/sessions/{id}        => Session
+client.sessions.update(id, title: nil,              # PATCH  /api/sessions/{id}        => Session
+                       pinned: nil, archived: nil, hidden: nil,
+                       unread: nil, end_reason: nil, **extra)
+client.sessions.delete(id)                          # DELETE /api/sessions/{id}        => true
+client.sessions.transcript(id, limit: 500,          # GET    /api/sessions/{id}/messages
+                           offset: 0, order: :oldest,  #                               => Page<TranscriptMessage>
+                           include_compacted: nil)
+client.sessions.fork(id, new_id: nil, title: nil,   # POST   /api/sessions/{id}/fork   => Session (the child)
+                     **extra)
+```
+
+The gateway's **sessions**: every turn from every surface lands in one (see
+**Session** and its neighbors in [`GLOSSARY.md`](../../GLOSSARY.md)). The
+endpoints live under `/api`, not `/v1`, so `Sessions` carries its own prefix,
+like `Jobs`. Session chat (`/api/sessions/{id}/chat[/stream]`) is designed
+separately. Full wire detail: [`hermes-api-server.md`](hermes-api-server.md) →
+Sessions.
+
+**Client API decisions:**
+
+- **The model lock is not wrapped.** `POST /api/sessions/{id}/model` is the
+  desktop model picker's backend: it does not validate the model name, it
+  overwrites the session's `model`, and only session chat reads it. The same
+  effect is available per turn through session chat's fields. See Known
+  limitations.
+- **`transcript`, not `messages`**, for `/messages`, following the glossary
+  (**Transcript**; "messages" on its own is avoided). YARD names the wire
+  path.
+- **Paging** follows Conventions › Paged lists: `list` and `transcript` each
+  make one request and return a `Page`, and the client always sends `limit`
+  (and `order` on the transcript). `list`'s four filters are pass-throughs:
+  the client does **not** check that `include_hidden` is only honored with
+  `title`; YARD says so, and that **archived sessions can never be listed**.
+  `transcript`'s `order` (`:oldest` / `:latest`, symbol or string) is not
+  validated client-side: a bad value comes back as the server's
+  `400 invalid_pagination` (`BadRequestError`).
+- **`create`** takes `id:` (wire `id`; minted by the server when absent),
+  `title:`, `system_prompt:`, `model:` and `provider:`. YARD on `model:` /
+  `provider:` says the server stores them as an unconfirmed model lock that
+  only session chat reads. `require_model_lock` and the lock's
+  `model_options` are not keywords (consistent with leaving the model lock
+  out), and neither is `source`: unknown values silently become `api_server`,
+  and a non-API source makes the server refuse every later API turn on the
+  session. All three stay reachable through `**extra`. YARD documents the
+  **"Bot Chat" trap**: `title: "Bot Chat"` with no `id` goes down the server's
+  peer-DM path, with different behavior and errors.
+- **Ending a session is an `update` keyword**, `end_reason:`, not a verb
+  (`end` is a Ruby keyword; "close" is on the glossary's avoid list for
+  **Ended**). YARD: a non-empty string ends the session; the first value wins;
+  `""` doesn't clear it; nothing un-ends a session.
+- **`update`** takes all six PATCH fields. The request-parameter convention
+  omits `nil` keywords, so **`title: ""` clears the title**: the server
+  stores a `null` title as `""` anyway, so the two are the same on the wire
+  (source-derived). YARD notes that `unread` is write-only (never read back),
+  that `pinned: true` clears `hidden`, and that the fields are written one at
+  a time, so a failure after a title check can leave earlier fields applied.
+  `**extra` is kept for consistency even though the server currently rejects
+  unknown keys with `400 unsupported_session_field`.
+- **`fork`** takes **`new_id:`** for the child's id (wire `id`; the positional
+  `id` is the source) and `title:`. The client always sends a JSON object
+  (at least `{}`), which the server requires. It returns the child; the
+  source is now ended with `end_reason: "branched"`.
+- **`delete`** maps `{object: "hermes.session.deleted", deleted: true}` →
+  `true`, like `jobs.delete`.
+- **No navigation on entities.** `Session` has no `#transcript`, `#fork` or
+  `#parent`: entities never hold a fetch hook (only `Page` does). Callers write
+  `client.sessions.transcript(session.id)` and
+  `client.sessions.get(session.parent_session_id)`.
+
+**Sharp edges: documented, not absorbed.** Each raises its normal error class
+and is described in YARD on its method; the client adds no pre-checks (they
+would race) and no recovery:
+
+- `fork` with a title already in use → `400 invalid_title` (`BadRequestError`)
+  **after** the untitled child exists with the transcript and the source has
+  ended. The error does not name the child.
+- A deleted id is **retired for good**: `create` (or `fork` with `new_id:`)
+  reusing it fails, `create` with `409 session_deleted` (`ConflictError`) and
+  `fork` with a bare-text `500` (`ServerError`, not retried; no child is made
+  and the source is not ended).
+- `delete` on an already-deleted id → `404` (`NotFoundError`), not an
+  idempotent success; `delete` during a live turn → `409 session_active_turn`
+  (`ConflictError`).
+- Retries are unchanged (see Retries): `create` / `fork` are keyless POSTs,
+  retried only on `429` / `503` (including `503 session_db_unavailable`);
+  GET / PATCH / DELETE are also retried after a transport failure. So a
+  `delete` that succeeded but lost its connection can come back as a `404`
+  from the retry; YARD on `delete` says so.
+
+**`Session` entity** (`entities/session.rb`; follows [[entity-conventions]]):
+one class for every endpoint. Single-session responses unwrap the
+`{object: "hermes.session", session: {…}}` envelope; list rows are wrapped
+directly.
+
+- A flat reader for every whitelisted field: `id`, `source`, `user_id`,
+  `model`, `title`, `started_at`, `ended_at`, `end_reason`, `message_count`,
+  `tool_call_count`, `api_call_count`, `input_tokens`, `output_tokens`,
+  `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`,
+  `estimated_cost_usd`, `actual_cost_usd`, `parent_session_id`. The counters
+  are not grouped into a usage sub-entity.
+- List-only `last_active` and `preview` are readers that are `nil` on
+  get / create / update / fork. `_lineage_root_id` gets no reader (`#[]`).
+- Timestamps stay **epoch floats**, as in runs (unlike jobs' ISO strings).
+- Booleans, strict (`!!`): `pinned?`, `archived?`, `hidden?`,
+  `has_system_prompt?`, `has_model_config?`, and `internal_child?` (wire
+  `is_internal_child`). Plus the convenience **`ended?`** (`ended_at` is not
+  `nil`).
+
+**`TranscriptMessage` entity** (`entities/transcript_message.rb`): one row of
+a transcript. Flat readers for the whitelist: `id` (an **Integer**, increasing
+across the whole store, so not contiguous within a session), `session_id`,
+`role`, `content`, `tool_call_id`, `tool_calls` (raw `Array<Hash>` in the
+OpenAI shape plus `call_id` / `response_item_id`; not wrapped), `tool_name`,
+`timestamp` (epoch float), `token_count`, `finish_reason`, `reasoning`,
+`reasoning_content`, `display_kind`. No role predicates and no filtering
+helpers. YARD warns that roles include `session_meta` (with `nil` content) and
+may grow, and that `display_kind` is unreliable for telling user turns apart
+(a genuine session-chat user turn comes back `"internal_notification"`).
+
 ### `client.models` / `client.capabilities` — discovery (`/v1`)
 
 ```ruby
@@ -1232,5 +1362,9 @@ findings now live in the resource sections above and in
   collected. Harmless for the session (it no longer shares that connection);
   closing it deterministically would need a `Stream#close` or a block-scoped
   API. Deferred until a caller needs it.
+- **The session model lock is not wrapped.** `POST /api/sessions/{id}/model`
+  (desktop-picker plumbing; see `client.sessions`) has no method. Callers who
+  need it can still reach it through `create`'s `**extra`
+  (`require_model_lock`, `model_options`) or session chat's per-turn fields.
 - Field mappings remain **best-effort pre-1.0**; `#to_h` / `#[]` and `**extra`
   are the escape hatches as the API surface firms up.
