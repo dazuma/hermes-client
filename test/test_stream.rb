@@ -141,4 +141,58 @@ describe ::HermesAgent::Client::Stream do
       assert_equal([1, 2], seen)
     end
   end
+
+  describe "name_key" do
+    def build_named(chunks, event_class: ::HermesAgent::Client::Entity, name_key: "event", &aggregator)
+      ::HermesAgent::Client::Stream.new(chunks, event_class: event_class, name_key: name_key, &aggregator)
+    end
+
+    it "merges the SSE event name into a named frame's payload under the key" do
+      seen = build_named(["event: tool.started\ndata: {\"n\":1}\n\n"]).map(&:to_h)
+      assert_equal([{"n" => 1, "event" => "tool.started"}], seen)
+    end
+
+    it "does not overwrite a key already present in the payload" do
+      chunks = ["event: approval.request\ndata: {\"event\":\"approval.requested\",\"n\":1}\n\n"]
+      seen = build_named(chunks).map(&:to_h)
+      assert_equal([{"event" => "approval.requested", "n" => 1}], seen)
+    end
+
+    it "leaves an unnamed frame untouched" do
+      seen = build_named(["data: {\"n\":1}\n\n"]).map(&:to_h)
+      assert_equal([{"n" => 1}], seen)
+    end
+
+    it "merges nothing without name_key" do
+      chunks = ["event: tool.started\ndata: {\"n\":1}\n\n"]
+      seen = ::HermesAgent::Client::Stream.new(chunks, event_class: ::HermesAgent::Client::Entity).map(&:to_h)
+      assert_equal([{"n" => 1}], seen)
+    end
+
+    it "passes a non-Hash payload through unchanged" do
+      seen = build_named(["event: list\ndata: [1,2]\n\n", "event: scalar\ndata: 3\n\n"]).map(&:to_h)
+      assert_equal([[1, 2], 3], seen)
+    end
+
+    it "merges the name before a callable resolver's class wraps the payload" do
+      wrapped = []
+      resolver = lambda do |name|
+        ::Class.new(::HermesAgent::Client::Entity) do
+          define_method(:initialize) do |data|
+            wrapped << [name, data]
+            super(data)
+          end
+        end
+      end
+      seen = build_named(["event: tool\ndata: {\"n\":1}\n\n"], event_class: resolver).to_a
+      assert_equal([["tool", {"n" => 1, "event" => "tool"}]], wrapped)
+      assert_equal("tool", seen[0]["event"])
+    end
+
+    it "gives the aggregator the merged events" do
+      chunks = ["event: a\ndata: {\"n\":1}\n\n", "data: {\"n\":2}\n\n", "event: b\ndata: {\"n\":3}\n\n"]
+      stream = build_named(chunks) { |events| events.map { |e| e["event"] } }
+      assert_equal(["a", nil, "b"], stream.result)
+    end
+  end
 end
