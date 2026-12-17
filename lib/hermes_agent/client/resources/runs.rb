@@ -10,14 +10,15 @@ module HermesAgent
       # The runs resource: the Runs API (`/v1/runs`) for long-running agent
       # runs. Unlike chat completions and the Responses API, a run is
       # **server-side asynchronous**: {#create} returns immediately (HTTP `202`)
-      # with a minimal {Entities::Run} carrying only its `run_id` and `status`,
+      # with a minimal {Entities::Run} carrying its `run_id`, `status`, and
+      # {Entities::Run#replayed?},
       # and progress is tracked by polling {#get} or by subscribing to its
       # event stream with {#stream_events}. On a server configured with an API
       # key, these calls require a bearer token (see {Client} / {Configuration}).
       #
-      # Run records are retained only briefly after they reach a terminal
-      # status, then evicted, so callers should not assume an older run remains
-      # retrievable.
+      # A run's status is read from its durable admission record, so {#get}
+      # keeps working after the in-memory run record is evicted. Its event
+      # buffer is shorter-lived: see {#stream_events}.
       #
       class Runs
         ##
@@ -34,9 +35,10 @@ module HermesAgent
         # Start a run.
         #
         # Returns as soon as the run is accepted; the returned {Entities::Run}
-        # carries only its `run_id` and an initial `status` of `"started"` (or,
-        # on an idempotent replay, the original run's current status). Poll
-        # {#get} with that id to follow the run to a terminal status.
+        # carries only its `run_id`, {Entities::Run#replayed?}, and an initial
+        # `status` of `"started"` (or, on an idempotent replay, the original
+        # run's current status). Poll {#get} with that id to follow the run to
+        # a terminal status.
         #
         # @param input [String] The user prompt (required).
         # @param instructions [String, nil] A system directive layered over the
@@ -77,7 +79,10 @@ module HermesAgent
         #     retryable after a dropped connection or timeout (see
         #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged in as-is.
-        # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
+        # @return [Entities::Run] The accepted run (minimal: `run_id`, `status`,
+        #     and {Entities::Run#replayed?}), with
+        #     {Entities::Run#session_key} set from the echoed
+        #     `X-Hermes-Session-Key` header when a `session_key` was sent.
         # @raise [ConflictError] With {APIError#code} `idempotency_key_conflict`
         #     if `idempotency_key` was already used with a different payload.
         # @raise [RateLimitError] If the server's cap on concurrent runs is
@@ -99,7 +104,8 @@ module HermesAgent
             model_options: model_options,
           }.compact.merge(extra)
           headers = Util.request_headers(session_key: session_key, idempotency_key: idempotency_key)
-          Entities::Run.new(@transport.post("/v1/runs", body, headers: headers).body)
+          result = @transport.post("/v1/runs", body, headers: headers)
+          Entities::Run.new(result.body, session_key: Util.session_headers(result.headers)[:session_key])
         end
 
         ##
@@ -117,43 +123,101 @@ module HermesAgent
         ##
         # Request that a run stop.
         #
-        # The stop is cooperative: this returns as soon as the request is
-        # accepted, with an ack carrying `status: "stopping"`. The run then
-        # resolves to a terminal `"cancelled"` status — poll {#get} to observe
-        # that transition.
+        # The stop is cooperative. For a live run this returns as soon as the
+        # request is accepted, with a sparse {Entities::Run} carrying only
+        # `run_id`, `status: "stopping"`, and `admission_id`; the run then
+        # resolves to a terminal `"cancelled"` status, which {#get} shows. A
+        # run that was still queued is cancelled at once, and a run that is
+        # already terminal is left as it is: for both, the result is the full
+        # poll projection (as from {#get}), e.g. with `status: "cancelled"`.
         #
         # @param run_id [String] The run id (`"run_…"`).
-        # @return [Entities::RunStop] The stop acknowledgement.
+        # @return [Entities::Run] The stopping run, or the full run when it was
+        #     queued or already terminal.
         # @raise [NotFoundError] If no such run exists (or it was evicted).
+        # @raise [ConflictError] With {APIError#code} `unknown_execution` if the
+        #     run's status is `"unknown"` (its admission was lost in a gateway
+        #     restart).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def stop(run_id)
-          Entities::RunStop.new(@transport.post("/v1/runs/#{run_id}/stop", {}).body)
+          Entities::Run.new(@transport.post("/v1/runs/#{run_id}/stop", {}).body)
         end
 
         ##
         # Stream a run's events as they occur (its tool-call progress, token
-        # deltas, reasoning, approval prompts, and lifecycle), following the
+        # deltas, approval and clarify prompts, and lifecycle), following the
         # block-or-enumerator pattern.
         #
         # With a block, each {Entities::RunEvent} is yielded as it arrives and
-        # the terminal `run.*` event is returned once the stream closes. Without
-        # a block, a {Stream} is returned for the caller to iterate; its
+        # the terminal event is returned once the stream closes. Without a
+        # block, a {Stream} is returned for the caller to iterate; its
         # {Stream#result} is that terminal event (see
-        # {Entities::RunEvent.terminal}). Subscribing replays a run from its
-        # first event, so an already-terminal run can still be streamed during
-        # its (brief) retention window.
+        # {Entities::RunEvent.terminal}). Subscribing without `after:` replays
+        # a run from its first event, so an already-terminal run can still be
+        # streamed while its event buffer is retained (see below).
+        #
+        # **Resuming.** The client never reconnects on its own. Each event's
+        # {Entities::RunEvent#seq} is its position; to resume, call again with
+        # `after:` set to the last `seq` seen, and the server sends only the
+        # events after it. A stream can be cut short two ways: the server
+        # closes it early (the slow-consumer close below), so it ends without
+        # a terminal event and the result is `nil`; or the connection drops or
+        # a read times out, which raises {ConnectionError} or {TimeoutError}
+        # from the iteration. Both are resumed the same way. Record the
+        # terminal event inside the block, since a drop can come after it was
+        # yielded:
+        #
+        #     last_seq = nil
+        #     terminal = nil
+        #     until terminal
+        #       begin
+        #         client.runs.stream_events(run_id, after: last_seq) do |event|
+        #           last_seq = event.seq if event.seq
+        #           terminal = event if HermesAgent::Client::Entities::RunEvent.terminal([event])
+        #           # handle the event…
+        #         end
+        #       rescue HermesAgent::Client::ConnectionError, HermesAgent::Client::TimeoutError
+        #         # cut short mid-stream: resume after last_seq
+        #       end
+        #     end
+        #
+        # (A real caller would also bound the attempts.) The result is `nil`
+        # (no terminal event in this stream) when the server closed the stream
+        # early, or when the stream resumed *after* the terminal event's
+        # `seq`, so it was empty and the caller already has the terminal event.
+        #
+        # Caveats:
+        #
+        # - *Slow consumer:* the server closes the stream once a subscriber
+        #   falls 256 events behind. The block applies backpressure to the
+        #   network read, so a slow block can cause this. It looks like any
+        #   other cut-short stream: resume with `after:`.
+        # - *Buffer expiry:* a run's event buffer is dropped about 300 seconds
+        #   after the run was created, once nobody is subscribed. Streaming
+        #   after that raises {NotFoundError} even though {#get} still returns
+        #   the run; fall back to polling.
+        # - *Truncation:* the server retains the latest 1000 events. A resume
+        #   point older than that yields a `replay.truncated` event first
+        #   ({Entities::RunEvent#oldest_retained_seq}); it is an ordinary
+        #   event, not an error, and has no `seq`.
         #
         # @param run_id [String] The run id (`"run_…"`).
+        # @param after [Integer, nil] Resume after this event `seq`, sent as
+        #     the `last_seq` query parameter. `nil` (the default) replays from
+        #     the first event.
         # @yieldparam event [Entities::RunEvent] Each streamed event.
         # @return [Entities::RunEvent, Stream, nil] The terminal event when a
         #     block is given (or `nil` if the stream closed without one),
         #     otherwise the {Stream}.
-        # @raise [NotFoundError] If no such run exists (or it was evicted).
+        # @raise [NotFoundError] If no such run exists, or its event buffer has
+        #     expired.
         # @raise [APIError] If the server returns another non-2xx response.
         #
-        def stream_events(run_id, &block)
-          chunks = @transport.stream_get("/v1/runs/#{run_id}/events")
+        def stream_events(run_id, after: nil, &block)
+          path = "/v1/runs/#{run_id}/events"
+          path += "?last_seq=#{after}" unless after.nil?
+          chunks = @transport.stream_get(path)
           stream = Stream.new(chunks, event_class: Entities::RunEvent) do |events|
             Entities::RunEvent.terminal(events)
           end

@@ -93,6 +93,11 @@ lib/hermes_agent/client/
   surfaces them: `#post` / `#stream_post` return a `Transport::Result`
   (`body` + downcased-key `headers`), while the header-agnostic `#get` / `#delete`
   return the bare parsed body.
+- `Run#session_key` is header-sourced the same way (stored outside the payload,
+  part of `#==` / `#hash`), but `Run` does **not** include `SessionHeaders`:
+  its `#session_id` is a **body** field. `Run` takes only a `session_key:`
+  constructor kwarg, filled from the echoed `X-Hermes-Session-Key` on
+  `runs.create`; a Run from `get` or `stop` has a `nil` `session_key`.
 
 ### Naming: resource accessors
 
@@ -234,7 +239,9 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     `ResponseOutputItem`; `#response` wraps the `response` key present only on
     `response.created`/`response.completed`.
   - **Runs** passes a single class (`RunEvent`) keyed off the in-payload `event`
-    string.
+    string. Each frame also carries an SSE `id:` line and a matching in-payload
+    `seq`; `Stream` ignores `id:` (it stays generic SSE), and callers read the
+    position from `RunEvent#seq` (see the runs resource section for resume).
 - **Aggregation** — the injected aggregator builds the final return object:
   - **Chat** sends no final aggregate object, so **`ChatCompletion.from_chunks`**
     reconstructs one from the deltas (and ignores the non-chunk tool-progress
@@ -242,6 +249,11 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
   - **Responses** emits the full final object on the terminal `response.completed`,
     so **`Response.from_events`** takes it straight from that event — no delta
     reconstruction, and there is no `[DONE]` sentinel to watch for.
+  - **Runs** uses **`RunEvent.terminal`**: the last event in an explicit
+    terminal set (`run.completed` / `run.cancelled` / `run.failed` /
+    `run.interrupted`). Other `run.*` events (`run.steered`, `run.queued`) are
+    not terminal. It means "the terminal event seen *in this stream*", so it is
+    `nil` for a stream cut short or one resumed past the terminal event.
 - **`ResponseOutputItem` tolerates representation drift** (the server returns the
   same logical item two ways — see the wire doc's "representation differences"):
   - `#output` may be an **Array** of content parts (streaming) or a **raw JSON
@@ -554,13 +566,14 @@ client.runs.create(input:,                    # POST /v1/runs            => Run
                    session_key: nil,           #   X-Hermes-Session-Key
                    idempotency_key: nil)       #   Idempotency-Key
 client.runs.get(run_id)                        # GET  /v1/runs/{id}       => Run (poll)
-client.runs.stream_events(run_id, &block)      # GET  /v1/runs/{id}/events (SSE)
-client.runs.stop(run_id)                       # POST /v1/runs/{id}/stop  => stop ack
+client.runs.stream_events(run_id, after: nil, &block)
+                                               # GET  /v1/runs/{id}/events[?last_seq=N] (SSE)
+client.runs.stop(run_id)                       # POST /v1/runs/{id}/stop  => Run
 client.runs.respond_approval(run_id, choice:)  # POST /v1/runs/{id}/approval
 ```
 
 Unlike chat/responses, a run is **server-side asynchronous**: `create` returns
-immediately (`202`) with only `{ run_id, status: "started" }`, and progress is
+immediately (`202`) with only `{ run_id, status: "started", replayed }`, and progress is
 tracked by polling `get` or subscribing to `stream_events`. (Create-body
 semantics, the status lifecycle, the failed-run analysis, retention/eviction, and
 the full approval-flow wire shapes are in
@@ -577,16 +590,52 @@ the full approval-flow wire shapes are in
   replays the original run (see Client construction → `idempotency_key:`); a
   conflicting reuse raises `ConflictError` (`idempotency_key_conflict`). Hitting
   the concurrent-run cap is a `429` (`RateLimitError`, retried first).
-- **`Run`** is returned by both `create` and `get` (`#id` aliases `#run_id`).
-  `create`'s minimal Run carries only `run_id` + `status`. **`output` and `usage`
-  are nullable** — present on a `completed` run, **absent when `cancelled`/`failed`**
-  and before terminal — so readers must tolerate `nil`; a `failed` run adds an
-  `error` string. Entity files hold `Run` plus `RunUsage`/`RunEvent`/etc.
-- **`stop`** returns a small ack (`{ run_id, status: "stopping" }`); modeled as a
-  plain ack, not a `Run`.
+- **`Run`** is returned by `create`, `get`, and `stop` (`#id` aliases
+  `#run_id`). `create`'s minimal Run carries only `run_id`, `status`, and
+  `replayed` (`#replayed?`, `nil` on a poll), plus the header-sourced
+  `#session_key`. The poll adds `admission_id`, `execution_generation`,
+  `runtime` (→ `RunRuntime`, prefixed because `Capabilities` has an unrelated
+  `Runtime`), and, while a tool is active, `progress_at` / `tool`.
+  **`output` and `usage` are always present on a poll**: in progress, `output:
+  ""` and `usage: {}` (a `RunUsage` whose readers are all `nil`); cancelled,
+  `output: ""` with the tokens spent so far; failed, `output` is a
+  **user-facing failure message** and usage is all zeros. So the outcome comes
+  from `status`, never `output`. There is no `error` field on a failed run.
+  `output` / `usage` are `nil` only on the sparse shapes (create, and the stop
+  ack of a live run). Entity files hold `Run` plus `RunUsage`/`RunRuntime`/`RunEvent`/etc.
+- **`stop`** returns a `Run`. A live run gives the sparse `{ run_id, status:
+  "stopping", admission_id }`; a queued run (cancelled at once) or an
+  already-terminal run gives the full poll projection. An `unknown` run raises
+  `ConflictError` (`unknown_execution`).
 - **`stream_events`** is block-or-enumerator over `RunEvent` (the `event`-keyed
-  frames; see Event wrapping). Replay works for an already-terminal run only
-  during the retention window.
+  frames; see Event wrapping). Without `after:` it replays from the first
+  event. **Resume:** `after:` (an Integer `seq`, or `nil`) sends
+  `?last_seq=<after>`, and the server sends only later events; no
+  `Last-Event-ID` header and no client-side validation. The client **never
+  reconnects on its own** (neither here nor in the retry layer); the YARD gives
+  the recipe: track `event.seq` and record the terminal event in the block, and
+  until a terminal event is seen, call again with `after:` the last seq seen.
+  A stream is cut short either by an early server close (the result is `nil`)
+  or by a dropped connection / read timeout (`ConnectionError` /
+  `TimeoutError` raised mid-iteration); both resume the same way. The result
+  is also `nil` when the stream resumed after the terminal event (the caller
+  already has it). Caveats, in the YARD: a **slow consumer** (256 events
+  behind) gets the stream closed, which looks like any cut-short stream; the
+  **event buffer expires** about 300 s after the run was created once nobody is
+  subscribed, after which `stream_events` raises `NotFoundError` while `get`
+  still works (fall back to polling); and the server keeps the latest 1000
+  events, so an older resume point yields a **`replay.truncated`** event first,
+  an ordinary yielded event (`oldest_retained_seq`, `requested_seq`, and no
+  `seq`). Run **status** is read from the durable admission row, so it outlives
+  the in-memory run record; only the event buffer is short-lived.
+- **`RunEvent`** readers follow the v0.23 event table: `seq`, `tool_call_id`,
+  the terminal-event `completed?` / `partial?` / `interrupted?` (nilable),
+  `turn_exit_reason`, `runtime`, `pending_steer`, `run.queued`'s `message`,
+  `message.interim`'s `text` / `already_streamed?` (an event the spec missed;
+  `text` was otherwise dropped with `reasoning.available`), and the
+  `replay.truncated` readers. `error` (String, on `run.failed` /
+  `run.interrupted`) and `error?` (the `tool.completed` boolean) split the
+  overloaded field by type.
 - **`respond_approval(run_id, choice:)`** answers a gated dangerous-command
   request. There is one outstanding approval per run (keyed by `run_id`), so the
   call needs only `run_id` + `choice` (`once`/`session`/`always`/`deny`). ⚠️
