@@ -261,6 +261,72 @@ describe ::HermesAgent::Client::Entities::ChatToolProgress do
   end
 end
 
+describe ::HermesAgent::Client::Entities::ChatApprovalRequest do
+  # The frame as observed on a live chat stream (2026-12-14): the gateway
+  # rewrites the prompt, dropping `kind` and renaming `prompt_id` to
+  # `request_id`.
+  let(:frame) do
+    {
+      "execution_generation" => 1,
+      "command" => "rm -rf /tmp/hermes_client_approval_probe",
+      "description" => "recursive delete",
+      "request_id" => "90b6c0de",
+      "allow_session" => true,
+      "allow_permanent" => true,
+      "event" => "approval.request",
+      "run_id" => "chatcmpl-abc123",
+      "timestamp" => 1_765_000_000.5,
+      "session_id" => "sess-1",
+      "choices" => ["once", "session", "always", "deny"],
+    }
+  end
+  let(:request) { ::HermesAgent::Client::Entities::ChatApprovalRequest.new(frame) }
+
+  it "reads the envelope fields" do
+    assert_equal("approval.request", request.event)
+    assert_equal("chatcmpl-abc123", request.run_id)
+    assert_equal("sess-1", request.session_id)
+    assert_equal(1_765_000_000.5, request.timestamp)
+  end
+
+  it "normalizes the prompt into a RunPrompt with prompt_id and kind" do
+    prompt = request.prompt
+    assert_instance_of(::HermesAgent::Client::Entities::RunPrompt, prompt)
+    assert_equal("90b6c0de", prompt.prompt_id)
+    assert_equal("approval", prompt.kind)
+    assert_equal(true, prompt.approval?)
+    assert_equal(1, prompt.execution_generation)
+    assert_equal("rm -rf /tmp/hermes_client_approval_probe", prompt.command)
+    assert_equal("recursive delete", prompt.description)
+    assert_equal(["once", "session", "always", "deny"], prompt.choices)
+  end
+
+  it "keeps the raw request_id and allow flags in to_h" do
+    assert_equal("90b6c0de", request.to_h["request_id"])
+    assert_equal(true, request.to_h["allow_session"])
+    assert_equal(true, request["allow_permanent"])
+    refute(request.to_h.key?("prompt_id"))
+  end
+
+  it "keeps a prompt_id and kind the frame already carries" do
+    runs_style = ::HermesAgent::Client::Entities::ChatApprovalRequest.new(
+      "prompt_id" => "p7", "kind" => "approval", "execution_generation" => 2
+    )
+    assert_equal("p7", runs_style.prompt.prompt_id)
+    assert_equal("approval", runs_style.prompt.kind)
+  end
+
+  it "returns nil for envelope fields when absent, and still builds an approval prompt" do
+    empty = ::HermesAgent::Client::Entities::ChatApprovalRequest.new({})
+    assert_nil(empty.event)
+    assert_nil(empty.run_id)
+    assert_nil(empty.session_id)
+    assert_nil(empty.timestamp)
+    assert_nil(empty.prompt.prompt_id)
+    assert_equal(true, empty.prompt.approval?)
+  end
+end
+
 describe "ChatCompletion.from_chunks" do
   let(:chunks) do
     [
@@ -586,6 +652,65 @@ describe "Resources::Chat#stream_create with tool progress" do
   end
 end
 
+describe "Resources::Chat#stream_create frame routing" do
+  let(:frames) do
+    [
+      "data: {\"id\":\"chatcmpl-abc\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n",
+      "event: hermes.tool.progress\ndata: {\"tool\":\"terminal\",\"toolCallId\":\"call_1\"," \
+      "\"status\":\"running\"}\n\n",
+      "event: approval.request\ndata: {\"execution_generation\":1,\"command\":\"rm -rf /tmp/x\"," \
+      "\"description\":\"recursive delete\",\"request_id\":\"90b6\",\"allow_session\":true," \
+      "\"allow_permanent\":true,\"event\":\"approval.request\",\"run_id\":\"chatcmpl-abc\"," \
+      "\"timestamp\":1.5,\"session_id\":\"s1\",\"choices\":[\"once\",\"session\",\"always\",\"deny\"]}\n\n",
+      "event: hermes.status\ndata: {\"kind\":\"lifecycle\",\"text\":\"Waiting for the provider\"}\n\n",
+      "event: hermes.future\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"not text\"}}]}\n\n",
+      "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Denied.\"},\"finish_reason\":\"stop\"}]}\n\n",
+      "data: [DONE]\n\n",
+    ]
+  end
+  let(:transport) { ::HermesAgent::Tests::FakeTransport.new({}, frames) }
+  let(:messages) { [{role: "user", content: "delete it"}] }
+
+  it "routes each frame by its event name" do
+    classes = []
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages) do |event|
+      classes << event.class
+    end
+    assert_equal(
+      [::HermesAgent::Client::Entities::ChatCompletionChunk,
+       ::HermesAgent::Client::Entities::ChatToolProgress,
+       ::HermesAgent::Client::Entities::ChatApprovalRequest,
+       ::HermesAgent::Client::Entities::StreamStatus,
+       ::HermesAgent::Client::Entity,
+       ::HermesAgent::Client::Entities::ChatCompletionChunk],
+      classes
+    )
+  end
+
+  it "passes an unrecognized named frame through as a plain Entity" do
+    events = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).to_a
+    unknown = events.find { |event| event.instance_of?(::HermesAgent::Client::Entity) }
+    assert_equal("not text", unknown["choices"].first["delta"]["content"])
+  end
+
+  it "exposes the approval prompt and status details" do
+    events = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).to_a
+    approval = events.find { |event| event.is_a?(::HermesAgent::Client::Entities::ChatApprovalRequest) }
+    assert_equal("chatcmpl-abc", approval.run_id)
+    assert_equal("90b6", approval.prompt.prompt_id)
+    status = events.find { |event| event.is_a?(::HermesAgent::Client::Entities::StreamStatus) }
+    assert_equal("lifecycle", status.kind)
+  end
+
+  it "assembles the completion content from the chunks only" do
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages) { nil }
+    assert_equal("Denied.", completion.choices.first.message.content)
+    assert_equal("stop", completion.choices.first.finish_reason)
+  end
+end
+
 describe "Resources::Chat session headers" do
   let(:messages) { [{role: "user", content: "hello"}] }
 
@@ -651,6 +776,9 @@ describe "chat" do
     it "streams a chat turn against the live gateway" do
       deltas = []
       completion = client.chat.stream_create(messages: [{role: "user", content: "Count: one two three"}]) do |event|
+        # A situational hermes.status notice may interleave; only chunks carry text.
+        next if event.is_a?(::HermesAgent::Client::Entities::StreamStatus)
+
         assert_instance_of(::HermesAgent::Client::Entities::ChatCompletionChunk, event)
         deltas << event.delta
       end
@@ -684,6 +812,35 @@ describe "chat" do
       assert_instance_of(::HermesAgent::Client::Entities::ChatCompletion, completion)
       refute_empty(chunks)
       refute_empty(completion.choices.first.message.content)
+    end
+
+    it "denies a chat approval from inside the stream block on the same client" do
+      requests = []
+      answers = []
+      completion = client.chat.stream_create(
+        messages: [{role: "user", content: ::HermesAgent::Tests::APPROVAL_TRIGGER}]
+      ) do |event|
+        next unless event.is_a?(::HermesAgent::Client::Entities::ChatApprovalRequest)
+
+        requests << event
+        answers << client.runs.respond_approval(event.run_id, event.prompt, choice: "deny")
+      end
+
+      assert_equal(1, requests.size)
+      request = requests.first
+      assert_match(/\Achatcmpl-/, request.run_id)
+      assert_equal(true, request.prompt.approval?)
+      refute_nil(request.prompt.prompt_id)
+      assert_includes(request.prompt.command, "rm -rf /tmp/hermes_client_approval_probe")
+      assert_equal(true, answers.first.resolved?)
+      assert_equal(request.prompt.prompt_id, answers.first.prompt_id)
+      assert_equal("stop", completion.choices.first.finish_reason)
+
+      # Once the turn has ended, the chatcmpl id no longer resolves.
+      error = assert_raises(::HermesAgent::Client::ConflictError) do
+        client.runs.respond_approval(request.run_id, request.prompt, choice: "deny")
+      end
+      assert_equal("not_found", error.code)
     end
 
     it "returns a server-generated session id and no session key when none is sent" do

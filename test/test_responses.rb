@@ -580,6 +580,28 @@ describe "Resources::Responses#stream_create" do
     assert_equal(3, response.usage.total_tokens)
   end
 
+  it "routes a hermes.status frame to StreamStatus without disturbing the aggregated response" do
+    status_frame = "event: hermes.status\ndata: {\"kind\":\"compacted\",\"text\":\"Context compacted\"}\n\n"
+    chunks = stream_chunks.dup.insert(2, status_frame)
+    sourced = ::HermesAgent::Tests::FakeTransport.new({}, chunks)
+    events = []
+    response = ::HermesAgent::Client::Resources::Responses.new(sourced).stream_create(input: "hi") do |event|
+      events << event
+    end
+    assert_equal(
+      [::HermesAgent::Client::Entities::ResponseStreamEvent,
+       ::HermesAgent::Client::Entities::ResponseStreamEvent,
+       ::HermesAgent::Client::Entities::StreamStatus,
+       ::HermesAgent::Client::Entities::ResponseStreamEvent,
+       ::HermesAgent::Client::Entities::ResponseStreamEvent],
+      events.map(&:class)
+    )
+    assert_equal("compacted", events[2].kind)
+    assert_equal("Context compacted", events[2].text)
+    assert_equal("Hello world", response.output_text)
+    assert_equal("resp_1", response.id)
+  end
+
   it "returns a Stream the caller can iterate (enumerator form)" do
     stream = ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi")
     assert_instance_of(::HermesAgent::Client::Stream, stream)

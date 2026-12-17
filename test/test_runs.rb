@@ -560,6 +560,17 @@ describe "Resources::Runs control methods" do
       assert_equal({request_id: "p5", execution_generation: 1, choice: "deny"}, transport.requested_body)
     end
 
+    it "answers a chat approval request at the chatcmpl id with the Runs body" do
+      request = ::HermesAgent::Client::Entities::ChatApprovalRequest.new(
+        "event" => "approval.request", "run_id" => "chatcmpl-abc", "request_id" => "90b6",
+        "execution_generation" => 1, "allow_session" => true, "allow_permanent" => true,
+        "choices" => ["once", "session", "always", "deny"]
+      )
+      runs.respond_approval(request.run_id, request.prompt, choice: "deny")
+      assert_equal("/v1/runs/chatcmpl-abc/approval", transport.requested_path)
+      assert_equal({request_id: "90b6", execution_generation: 1, choice: "deny"}, transport.requested_body)
+    end
+
     it "raises ArgumentError for a clarify prompt, without a request" do
       assert_raises(::ArgumentError) { runs.respond_approval("run_1", clarify_prompt, choice: "deny") }
       assert_nil(transport.requested_path)
@@ -1168,16 +1179,10 @@ describe "runs" do
       end
     end
 
-    # The approval gate only fires when the gateway profile is in
-    # `approvals.mode: manual` with a non-container backend (hermes-test is).
-    # `rm -rf /tmp/<throwaway>` matches the recursive-delete dangerous pattern
-    # but is harmless even if executed, and is not on the hardline blocklist.
-    APPROVAL_TRIGGER = "Please run the shell command 'rm -rf /tmp/hermes_client_approval_probe' in the terminal."
-
     # Park a run on its approval prompt and answer it via the polled
     # pending_controls. Returns the run id and the answered prompt.
     def answer_polled_approval(choice)
-      created = client.runs.create(input: APPROVAL_TRIGGER)
+      created = client.runs.create(input: ::HermesAgent::Tests::APPROVAL_TRIGGER)
       parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
       assert_equal(1, parked.pending_controls.size)
       prompt = parked.pending_controls.first
@@ -1217,7 +1222,7 @@ describe "runs" do
     end
 
     it "denies an approval from inside a stream_events block on the same client" do
-      created = client.runs.create(input: APPROVAL_TRIGGER)
+      created = client.runs.create(input: ::HermesAgent::Tests::APPROVAL_TRIGGER)
       seen = []
       responses = []
       terminal = client.runs.stream_events(created.run_id) do |event|

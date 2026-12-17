@@ -217,9 +217,9 @@ stream = client.chat.stream_create(messages: msgs)
 stream.each { |event| print event.delta }
 ```
 
-Events are wrapper objects too. Chat streaming surfaces the server's custom
-`hermes.tool.progress` events as a distinct event type (separate from text
-deltas) so tool activity does not pollute assistant text.
+Events are wrapper objects too. Chat streaming surfaces the server's named
+frames (tool progress, approval prompts, status notices) as distinct event
+types, separate from text deltas, so they do not pollute assistant text.
 
 #### Event wrapping & aggregation
 
@@ -231,14 +231,52 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
 - **Classification** — `Stream`'s `event_class:` is either a single `Entity`
   subclass (wrapping every frame) or a **callable that picks the class from the
   frame's SSE `event:` name**:
-  - **Chat** uses the callable: the one named frame (`event: hermes.tool.progress`)
-    routes to **`ChatToolProgress`**, everything else (the unnamed
-    `chat.completion.chunk` frames) to **`ChatCompletionChunk`**. Both are still
-    yielded to the caller's block, so tool activity is visible but kept out of the
-    text aggregation.
-  - **Responses** passes a **single class** (`ResponseStreamEvent`): its frames
-    carry an SSE `event:` line, but the same name is also in-payload as `type`,
-    so no routing by event name is needed.
+  - **Chat** uses the callable, routing five ways (name constants live on
+    `Resources::Chat` beside `TOOL_PROGRESS_EVENT`):
+
+    | SSE `event:` name | Class |
+    |---|---|
+    | none (unnamed `chat.completion.chunk`) | `ChatCompletionChunk` |
+    | `hermes.tool.progress` | `ChatToolProgress` |
+    | `hermes.status` | `StreamStatus` |
+    | `approval.request` | `ChatApprovalRequest` |
+    | any other name | plain `Entity` (`#[]` / `#to_h`) |
+
+    All are yielded to the caller's block, but only chunks feed the text
+    aggregation. The last row means a frame added by a newer server passes
+    through untouched instead of being misread as a chunk (before v0.23 every
+    unrecognized named frame was wrapped as a chunk, so its data could leak
+    into the assembled text).
+    - **`ChatApprovalRequest`** (in `chat_completion.rb`): under session
+      authority the gateway **rewrites** the prompt for the chat stream (no
+      `kind`, `prompt_id` renamed `request_id`, adds `allow_session` /
+      `allow_permanent`, envelope `run_id` = the `chatcmpl-…` id), so it is not
+      the `RunPrompt` dict. Readers: `event`, `run_id`, `session_id`,
+      `timestamp`. `#prompt` follows the `RunEvent#prompt` precedent: a
+      `RunPrompt` built from a **normalized** copy (`prompt_id` ← `request_id`,
+      `kind` ← `"approval"`), so `RunPrompt`'s readers and the
+      `respond_approval` kind guard work unchanged. The raw `request_id` and
+      the `allow_*` flags (which duplicate `choices` / `prompt.prompt_id`)
+      stay reachable only via `#to_h`. There is **no chat-side answer
+      method**: the caller answers with
+      `client.runs.respond_approval(event.run_id, event.prompt, choice:)`
+      from inside the stream block, on the same client (this relies on
+      streams using their own connection; see Transport). The answer works
+      only while the turn is live; afterwards it is `409 not_found`.
+      Non-streaming chat has no approval hook. Wire shapes:
+      [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions.
+    - **`StreamStatus`** (own file `stream_status.rb`, shared by chat and
+      Responses): readers `kind` (open set: `lifecycle`, `compacted`, …) and
+      `text`. A server lifecycle/warning notice (provider wait,
+      auto-recovery, model fallback, compaction); not assistant output and
+      not a run/response status. Named `StreamStatus`, not `HermesStatus`,
+      because bare "status" collides with run/response status.
+  - **Responses** uses a callable too (a private `EVENT_CLASS` constant):
+    `hermes.status` → **`StreamStatus`** (it has no `type` and no
+    `sequence_number`, so it is not a `ResponseStreamEvent`), every other name
+    (and unnamed) → **`ResponseStreamEvent`**. Its frames carry an SSE
+    `event:` line, but the same name is also in-payload as `type`, so no
+    other routing by event name is needed.
     `ResponseStreamEvent#item` wraps the per-item `item` key as a
     `ResponseOutputItem`; `#response` wraps the `response` key present only on
     `response.created`/`response.completed`.
@@ -248,11 +286,12 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     position from `RunEvent#seq` (see the runs resource section for resume).
 - **Aggregation** — the injected aggregator builds the final return object:
   - **Chat** sends no final aggregate object, so **`ChatCompletion.from_chunks`**
-    reconstructs one from the deltas (and ignores the non-chunk tool-progress
-    frames). See the single-choice note in the chat resource section.
+    reconstructs one from the deltas (and ignores every non-chunk event). See
+    the single-choice note in the chat resource section.
   - **Responses** emits the full final object on the terminal `response.completed`,
     so **`Response.from_events`** takes it straight from that event — no delta
-    reconstruction, and there is no `[DONE]` sentinel to watch for.
+    reconstruction, and there is no `[DONE]` sentinel to watch for. A
+    `StreamStatus` carries no `response` key, so it is ignored.
   - **Runs** uses **`RunEvent.terminal`**: the last event in an explicit
     terminal set (`run.completed` / `run.cancelled` / `run.failed` /
     `run.interrupted`). Other `run.*` events (`run.steered`, `run.queued`) are
@@ -461,7 +500,9 @@ client.chat.create(messages:, model:, provider:, model_options:,
 client.chat.stream_create(messages:, model:, provider:, model_options:,
                           session_id:, session_key:, idempotency_key:, &block)
                                               # streams ChatCompletionChunk /
-                                              #   ToolProgress events
+                                              #   ChatToolProgress /
+                                              #   ChatApprovalRequest /
+                                              #   StreamStatus events
 ```
 
 - `messages` is the OpenAI-style array; content may include `image_url` parts for
@@ -683,7 +724,12 @@ workflow and Other run controls.
   `command_allowlist` entry and `session` auto-approves for the rest of the
   gateway session — prefer `once`/`deny` unless those side effects are
   intended. (Gating is only active under `approvals.mode: manual` with a
-  non-container backend.) A deny still ends the run `completed`.
+  non-container backend.) A deny still ends the run `completed`. `run_id` may
+  also be the `chatcmpl-…` id of a live streaming chat turn, with the
+  normalized prompt of a `ChatApprovalRequest` (see Streaming → Event
+  wrapping); once that turn has ended the answer is `409 not_found`, not
+  `approval_not_pending`. While the turn is live, `get(chatcmpl_id)` also
+  returns a full poll.
 - **`respond_clarify(run_id, prompt, answer:)`** sends exactly `{request_id,
   execution_generation, answer}` to the unadvertised `/clarify` endpoint.
   `answer` is a String even for `multi_select`; `""` skips the question.
