@@ -250,14 +250,33 @@ Notes:
 - **Persistent connection.** `Transport` holds a single keep-alive
   `HTTP::Session` (the `http` gem's `HTTP.persistent`), scoped to the transport
   instance, so the TCP/TLS handshake happens once and the connection is reused
-  across requests. The `http` gem transparently reopens it when it has been
-  closed by the server, has been idle past the keep-alive window, or a prior
-  request failed. `keep_alive_timeout:` (seconds; default `5`) tunes that idle
+  across non-streaming requests (streams get their own; see below). The `http`
+  gem transparently reopens it when it has been closed by the server, has been
+  idle past the keep-alive window, or a prior request failed.
+  `keep_alive_timeout:` (seconds; default `5`) tunes that idle
   reuse window — it is passed as `HTTP.persistent`'s `timeout:`, **not** a
   request timeout (those are `read_timeout:`/`open_timeout:`/`write_timeout:`).
-  Because the session
-  holds live connection state, the transport — and the `Client` — is **not
-  thread-safe**; use one client per thread.
+  Because the session holds live connection state, the transport — and the
+  `Client` — is **not thread-safe**; use one client per thread.
+- **Transport / connection: streams use a dedicated connection.** The
+  persistent session serves every *non-streaming* request only. `stream_post`
+  and `stream_get` each open a fresh, **non-persistent** `HTTP` client per
+  stream (same base URL, default/auth headers and timeouts; built by
+  `Transport#stream_client`). **Why: the flush deadlock.** On a persistent
+  connection, a request issued while the previous response's body is still
+  unread makes http 6.x drain that body first
+  (`HTTP::Connection#flush_pending_response`). An SSE body has no
+  `Content-Length`, so the drain reads to end of stream — and when the call
+  was made from inside a stream block (answering an approval, a run control
+  call), the stream is waiting on that very call, so the client deadlocks
+  until the server-side approval times out. With a dedicated stream
+  connection, control calls go out on the shared session while the stream is
+  open. The cost is one TCP/TLS handshake per stream, negligible next to model
+  latency. The stream's connection closes when iteration ends — body fully
+  read, read failure, or the consumer stopping early (`break`, `first`) —
+  via an `ensure` in `map_stream_errors`. Any future retry loop wraps
+  `stream_post` / `stream_get` unchanged: each attempt opens its own
+  connection.
 - The bearer token is sent as `Authorization: Bearer <api_key>` on every
   request. Default client-side env var is **`HERMES_API_KEY`** (distinct from
   the server's own `API_SERVER_KEY`).
@@ -602,13 +621,16 @@ Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
   session-continuity headers) and return a `Transport::Result` (`body` +
   normalized, downcased-key response `headers`); `get` / `delete` return the
   bare parsed body, since no caller needs their headers. It also opens SSE
-  streams via `stream_post` — checking the response status up front (so errors
-  raise before any streaming) and handing the live response body to `Stream`
-  wrapped (`map_stream_errors`) so that a connection/read failure encountered
-  *mid-stream* (the body is read lazily, after the request returns) is mapped
-  to `TimeoutError`/`ConnectionError`, the same as on a non-streaming request,
-  rather than leaking the raw `http`-gem exception. This keeps `Stream`
-  HTTP-agnostic: it only ever sees mapped errors.
+  streams via `stream_post` / `stream_get`, each on its own dedicated
+  connection rather than the persistent session (see Client construction
+  and configuration → Transport / connection) — checking the response status
+  up front (so errors raise before any streaming) and handing the live
+  response body to `Stream` wrapped (`map_stream_errors`) so that a
+  connection/read failure encountered *mid-stream* (the body is read lazily,
+  after the request returns) is mapped to `TimeoutError`/`ConnectionError`,
+  the same as on a non-streaming request, rather than leaking the raw
+  `http`-gem exception. This keeps `Stream` HTTP-agnostic: it only ever sees
+  mapped errors.
 - **Resource objects** are thin: they build paths and params and delegate to
   `Transport`, wrapping results in the appropriate `Entity` subclass.
 - **`Stream`** consumes the response body's byte chunks, parses SSE frames
