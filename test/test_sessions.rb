@@ -227,6 +227,18 @@ describe ::HermesAgent::Client::Resources::Sessions do
     end
   end
 
+  describe "id escaping" do
+    it "percent-encodes the id as a path segment" do
+      sessions.get("a b?c#d%e")
+      assert_equal("/api/sessions/a%20b%3Fc%23d%25e", transport.requested_path)
+      sessions.update("a?b", title: "x")
+      assert_equal("/api/sessions/a%3Fb", transport.requested_path)
+      deleted = ::HermesAgent::Tests::FakeTransport.new("deleted" => true)
+      sessions(deleted).delete("a#b")
+      assert_equal("/api/sessions/a%23b", deleted.requested_path)
+    end
+  end
+
   describe "#update" do
     it "patches /api/sessions/{id}" do
       sessions.update("s1", title: "Two")
@@ -372,6 +384,36 @@ describe "sessions" do
         assert_equal("session_deleted", error.code)
       ensure
         cleanup(id)
+      end
+    end
+
+    it "reaches a session whose id has URL-special characters" do
+      id = "hermes-client odd?#%-#{suffix}"
+      created = client.sessions.create(id: id)
+      begin
+        assert_equal(id, created.id)
+        assert_equal(id, client.sessions.get(id).id)
+        assert_equal(id, client.sessions.update(id, title: "hermes-client odd #{suffix}").id)
+        assert_equal(true, client.sessions.delete(id))
+      ensure
+        cleanup(id)
+      end
+    end
+
+    it "lists an archived session only while it is also pinned" do
+      title = "hermes-client archived #{suffix}"
+      created = client.sessions.create(title: title)
+      begin
+        archived = client.sessions.update(created.id, archived: true)
+        assert_equal(true, archived.archived?)
+        refute_includes(client.sessions.list(title: title).map(&:id), created.id)
+        refute_includes(client.sessions.list(limit: 200).map(&:id), created.id)
+
+        client.sessions.update(created.id, pinned: true)
+        assert_includes(client.sessions.list(limit: 1).map(&:id), created.id)
+        client.sessions.update(created.id, pinned: false)
+      ensure
+        cleanup(created.id)
       end
     end
 

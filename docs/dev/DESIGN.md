@@ -1073,7 +1073,8 @@ Sessions.
   make one request and return a `Page`, and the client always sends `limit`
   (and `order` on the transcript). `list`'s four filters are pass-throughs:
   the client does **not** check that `include_hidden` is only honored with
-  `title`; YARD says so, and that **archived sessions can never be listed**.
+  `title`; YARD says so, and that **archived sessions are never listed**
+  unless they are also pinned (the pinned back-fill includes them).
   `transcript`'s `order` (`:oldest` / `:latest`, symbol or string) is not
   validated client-side: a bad value comes back as the server's
   `400 invalid_pagination` (`BadRequestError`).
@@ -1103,6 +1104,9 @@ Sessions.
   `id` is the source) and `title:`. The client always sends a JSON object
   (at least `{}`), which the server requires. It returns the child; the
   source is now ended with `end_reason: "branched"`.
+- **Ids are escaped in paths.** Session ids are caller-chosen and may hold
+  `?`, `#`, `%` or spaces, so every `/api/sessions/{id}…` path percent-encodes
+  the id as one segment (`::URI.encode_uri_component`); the server decodes it.
 - **`delete`** maps `{object: "hermes.session.deleted", deleted: true}` →
   `true`, like `jobs.delete`.
 - **No navigation on entities.** `Session` has no `#transcript`, `#fork` or

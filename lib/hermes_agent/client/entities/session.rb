@@ -34,7 +34,8 @@ module HermesAgent
         ##
         # The channel that created the session: `"api_server"` for every
         # session made through the API; others include `"cron"`, `"local"`
-        # and `"cli"`. The API can only continue sessions it created.
+        # and `"cli"`. The API refuses turns on a session whose source is not
+        # the API's own (such as `"cli"` or `"telegram"`).
         # @return [String, nil]
         #
         def source
@@ -216,7 +217,7 @@ module HermesAgent
 
         ##
         # Whether the session is archived. Archived sessions never appear in
-        # {Resources::Sessions#list}.
+        # {Resources::Sessions#list} unless they are also pinned.
         # @return [boolean]
         #
         def archived?

@@ -17,7 +17,8 @@ module HermesAgent
       # these calls makes an LLM call.
       #
       # The session model lock (`POST /api/sessions/{id}/model`) is not
-      # wrapped; set a session's model per turn instead.
+      # wrapped; `create`'s `model:` / `provider:` keywords set the same
+      # unconfirmed lock.
       #
       class Sessions
         ##
@@ -35,7 +36,8 @@ module HermesAgent
         # and returns one {Page}; use {Page#next_page} or
         # {Page#auto_paging_each} to go further.
         #
-        # **Archived sessions can never be listed**, with any filters. Hidden
+        # **Archived sessions are never listed** by any filter, **unless they are
+        # also pinned**: every pinned session is appended to every page. Hidden
         # sessions are left out unless `include_hidden: true` is given
         # together with `title:`.
         #
@@ -93,9 +95,12 @@ module HermesAgent
         # bot_chat_parameters_unsupported`).
         #
         # @param id [String, nil] The session id; the server mints one when
-        #     omitted. At most 256 characters, with no line breaks, NUL or
-        #     path-unsafe values. **A deleted session's id is retired for
-        #     good** and cannot be reused. Omitted when `nil`.
+        #     omitted. Surrounding whitespace is stripped. At most 256
+        #     characters, with no line breaks or NUL, and no `..`, `/`, `\`
+        #     or leading drive letter (such as `C:`). Other characters (`?`,
+        #     `#`, spaces, ...) are allowed; the client escapes ids in paths.
+        #     **A deleted session's id is retired for good** and cannot be
+        #     reused. Omitted when `nil`.
         # @param title [String, nil] The title, which must not be in use by a
         #     live session. Omitted when `nil`.
         # @param system_prompt [String, nil] A system prompt stored for later
@@ -134,7 +139,7 @@ module HermesAgent
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def get(id)
-          Entities::Session.new(@transport.get("/api/sessions/#{id}")["session"])
+          Entities::Session.new(@transport.get(session_path(id))["session"])
         end
 
         ##
@@ -152,7 +157,8 @@ module HermesAgent
         # @param pinned [Boolean, nil] Whether to pin the session.
         #     **`pinned: true` also clears `hidden`.** Omitted when `nil`.
         # @param archived [Boolean, nil] Whether to archive the session;
-        #     archived sessions vanish from every {#list}, and `false` restores
+        #     archived sessions vanish from every {#list} (unless also pinned),
+        #     and `false` restores
         #     one. Omitted when `nil`.
         # @param hidden [Boolean, nil] Whether to hide the session from the
         #     default {#list}. Omitted when `nil`.
@@ -181,7 +187,7 @@ module HermesAgent
             hidden: hidden, unread: unread, end_reason: end_reason
           }.compact
           body.merge!(extra)
-          Entities::Session.new(@transport.patch("/api/sessions/#{id}", body)["session"])
+          Entities::Session.new(@transport.patch(session_path(id), body)["session"])
         end
 
         ##
@@ -204,7 +210,16 @@ module HermesAgent
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def delete(id)
-          @transport.delete("/api/sessions/#{id}")["deleted"] == true
+          @transport.delete(session_path(id))["deleted"] == true
+        end
+
+        private
+
+        # The path of one session. Session ids are caller-chosen and may hold
+        # characters such as `?`, `#`, `%` or spaces, so the id is
+        # percent-encoded as a single path segment.
+        def session_path(id)
+          "/api/sessions/#{::URI.encode_uri_component(id.to_s)}"
         end
       end
     end
