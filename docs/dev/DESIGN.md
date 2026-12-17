@@ -710,7 +710,9 @@ Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
   mapped errors.
   Every request method (`get` / `post` / `patch` / `delete` / `stream_post` /
   `stream_get`) runs inside one private retry loop (`with_retries`): each
-  attempt runs the existing request and status check, and the loop decides
+  attempt runs the existing request, status check and (non-streaming) body
+  read inside `map_request_errors`, so a transport failure anywhere in the
+  attempt is a mapped `ConnectionError`/`TimeoutError`, and the loop decides
   from the raised error, the HTTP method, and whether the request headers
   carry `Idempotency-Key` (see Retries). For streams, an attempt ends at the
   status check, so body reads happen outside the loop.
