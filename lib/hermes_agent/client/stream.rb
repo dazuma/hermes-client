@@ -48,15 +48,22 @@ module HermesAgent
       #     the end of the stream (e.g. `"[DONE]"` for chat completions). The
       #     terminator frame is not yielded. `nil` means the stream simply
       #     ends when the connection closes.
+      # @param name_key [String, nil] When set, a named frame's SSE `event:`
+      #     name is merged into its parsed payload under this key before the
+      #     payload is wrapped, for streams whose payloads do not carry their
+      #     own event name. A key already present in the payload is kept, and
+      #     unnamed frames and non-Hash payloads are left as they are. `nil`
+      #     (the default) merges nothing.
       # @yieldparam events [Array<Entity>] All events seen, in order; the
       #     block returns the aggregated {#result}. Optional — without it
       #     {#result} is `nil`.
       #
       # @private
-      def initialize(chunks, event_class:, terminator: nil, &aggregator)
+      def initialize(chunks, event_class:, terminator: nil, name_key: nil, &aggregator)
         @chunks = chunks
         @event_class = event_class
         @terminator = terminator
+        @name_key = name_key
         @aggregator = aggregator
         @buffer = +""
         @data_lines = []
@@ -150,7 +157,22 @@ module HermesAgent
         @event_name = nil
         return nil if data.nil? || (@terminator && data == @terminator)
 
-        event_class_for(name).new(Util.parse_json(data))
+        event_class_for(name).new(merge_name(Util.parse_json(data), name))
+      end
+
+      ##
+      # Merge the frame's event name into its payload under `name_key`, when
+      # it is set, the frame is named, the payload is a Hash, and the key is
+      # absent. Otherwise the payload is returned as is.
+      #
+      # @param payload [Object] The frame's parsed `data`.
+      # @param name [String, nil] The frame's SSE `event:` name.
+      # @return [Object] The payload, with the name merged when applicable.
+      #
+      def merge_name(payload, name)
+        return payload unless @name_key && name && payload.is_a?(::Hash) && !payload.key?(@name_key)
+
+        payload.merge(@name_key => name)
       end
 
       ##
