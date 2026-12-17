@@ -22,8 +22,8 @@ module HermesAgent
 
         ##
         # Whether the model supports reasoning (the `reasoning` model option).
-        # The server reports `true` when its catalog is silent. An absent flag
-        # is treated as `false`.
+        # The server fills this in (as `true` when its catalog is silent), so
+        # it is normally present; an absent key reads as `false`.
         # @return [boolean]
         #
         def reasoning?

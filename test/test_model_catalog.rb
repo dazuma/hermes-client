@@ -240,6 +240,21 @@ describe ::HermesAgent::Client::Entities::ModelCatalog do
       assert_equal({"claude-opus-5-5" => "2026-12-18T01:00:00+00:00"}, limit.models)
     end
 
+    it "returns nil for nested fields of the wrong type" do
+      assert_nil(::HermesAgent::Client::Entities::ModelCatalog.new("providers" => "x").providers)
+      row = ::HermesAgent::Client::Entities::ModelProvider.new(
+        "capabilities" => [], "pricing" => "x", "usage" => [], "limit" => "x"
+      )
+      assert_nil(row.capabilities)
+      assert_nil(row.pricing)
+      assert_nil(row.usage)
+      assert_nil(row.limit)
+      usage = ::HermesAgent::Client::Entities::ProviderUsage.new("windows" => {}, "accounts" => "x")
+      assert_nil(usage.windows)
+      assert_nil(usage.accounts)
+      assert_nil(::HermesAgent::Client::Entities::ProviderUsageAccount.new("windows" => "x").windows)
+    end
+
     it "keeps unmodeled nous fields reachable" do
       row = ::HermesAgent::Client::Entities::ModelProvider.new("slug" => "nous", "free_tier" => true)
       assert_equal(true, row["free_tier"])

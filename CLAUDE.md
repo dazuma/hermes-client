@@ -161,6 +161,7 @@ Key facts the client must accommodate:
   - `POST /v1/responses` — Responses API with server-side conversation persistence; chain turns via `previous_response_id` or a named `conversation`.
   - `POST /v1/runs` — long-form streaming runs; returns a `run_id` for progress tracking (poll, resumable event stream, and run controls: stop, approval, clarify, steer, resolve-unknown).
   - `GET /v1/models`, `GET /v1/capabilities` — discovery (advertised models, feature support).
+  - `GET /v1/skills`, `GET /v1/toolsets` — agent inventories; `GET /api/model/options` — the model catalog (providers and their upstream models).
   - `/api/jobs` — scheduled jobs; `/health`, `/health/detailed` — health (root paths, no `/v1`).
 - **Streaming:** responses stream as SSE, parsed in-house by `Client::Stream` over a dedicated per-stream `http` connection. Chat completions emit named `hermes.tool.progress`, `hermes.status`, and `approval.request` frames alongside the chunks; the Responses API uses OpenAI-style `response.*` events (output items include `function_call` / `function_call_output` / `reasoning`), plus a `hermes.status` notice frame.
 
