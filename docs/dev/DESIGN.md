@@ -630,8 +630,10 @@ the full approval-flow wire shapes are in
   the in-memory run record; only the event buffer is short-lived.
 - **`RunEvent`** readers follow the v0.23 event table: `seq`, `tool_call_id`,
   the terminal-event `completed?` / `partial?` / `interrupted?` (nilable),
-  `turn_exit_reason`, `runtime`, `pending_steer`, `run.queued`'s `message`, and
-  the `replay.truncated` readers. `error` (String, on `run.failed` /
+  `turn_exit_reason`, `runtime`, `pending_steer`, `run.queued`'s `message`,
+  `message.interim`'s `text` / `already_streamed?` (an event the spec missed;
+  `text` was otherwise dropped with `reasoning.available`), and the
+  `replay.truncated` readers. `error` (String, on `run.failed` /
   `run.interrupted`) and `error?` (the `tool.completed` boolean) split the
   overloaded field by type.
 - **`respond_approval(run_id, choice:)`** answers a gated dangerous-command
