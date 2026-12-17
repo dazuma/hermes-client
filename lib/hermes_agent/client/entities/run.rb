@@ -307,6 +307,9 @@ module HermesAgent
       # - `tool.started`, `tool.completed`: tool progress ({#tool},
       #   {#tool_call_id}, {#preview}, {#duration}, {#error?}).
       # - `message.delta`: incremental assistant text ({#delta}).
+      # - `message.interim`: mid-turn assistant commentary beside tool calls
+      #   ({#text}, {#already_streamed?}). The final answer still arrives on
+      #   `run.completed`.
       # - `approval.request`, `approval.settled`: a gated command awaits an
       #   answer, and the answer was applied.
       # - `clarify.request`, `clarify.settled`: the agent asks the caller a
@@ -452,6 +455,23 @@ module HermesAgent
         #
         def delta
           self["delta"]
+        end
+
+        ##
+        # The mid-turn assistant commentary on a `message.interim` event.
+        # @return [String, nil]
+        #
+        def text
+          self["text"]
+        end
+
+        ##
+        # Whether the commentary on a `message.interim` event was already
+        # sent as `message.delta` text. `nil` on other events.
+        # @return [boolean, nil]
+        #
+        def already_streamed?
+          self["already_streamed"]
         end
 
         ##

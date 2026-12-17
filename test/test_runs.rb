@@ -427,6 +427,14 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_equal("Hel", event.delta)
   end
 
+  it "reads a message.interim event" do
+    event = ::HermesAgent::Client::Entities::RunEvent.new(
+      "event" => "message.interim", "text" => "Let me check the date.", "already_streamed" => true
+    )
+    assert_equal("Let me check the date.", event.text)
+    assert_equal(true, event.already_streamed?)
+  end
+
   it "reads a run.completed event, wrapping usage in a RunUsage" do
     event = ::HermesAgent::Client::Entities::RunEvent.new(
       "event" => "run.completed", "output" => "Hello",
@@ -509,7 +517,7 @@ describe ::HermesAgent::Client::Entities::RunEvent do
 
   it "has no readers for the fields removed in Hermes v0.23" do
     event = ::HermesAgent::Client::Entities::RunEvent.new({})
-    [:text, :pattern_key, :pattern_keys, :choice, :resolved].each { |name| refute_respond_to(event, name) }
+    [:pattern_key, :pattern_keys, :choice, :resolved].each { |name| refute_respond_to(event, name) }
   end
 
   it "returns nil for fields when absent" do
@@ -532,6 +540,8 @@ describe ::HermesAgent::Client::Entities::RunEvent do
     assert_nil(event.message)
     assert_nil(event.oldest_retained_seq)
     assert_nil(event.requested_seq)
+    assert_nil(event.text)
+    assert_nil(event.already_streamed?)
   end
 
   describe ".terminal" do
