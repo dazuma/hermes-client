@@ -11,9 +11,12 @@ require "hermes_agent/client/resources/capabilities"
 require "hermes_agent/client/resources/chat"
 require "hermes_agent/client/resources/health"
 require "hermes_agent/client/resources/jobs"
+require "hermes_agent/client/resources/model_catalog"
 require "hermes_agent/client/resources/models"
 require "hermes_agent/client/resources/responses"
 require "hermes_agent/client/resources/runs"
+require "hermes_agent/client/resources/skills"
+require "hermes_agent/client/resources/toolsets"
 
 ##
 # Classes related to the Hermes agent
@@ -121,6 +124,15 @@ module HermesAgent
     end
 
     ##
+    # The model catalog resource (the providers the gateway can route to,
+    # with their upstream models).
+    # @return [Resources::ModelCatalog]
+    #
+    def model_catalog
+      @model_catalog ||= Resources::ModelCatalog.new(@transport)
+    end
+
+    ##
     # The responses resource (the Responses API, with server-side
     # conversation state).
     # @return [Resources::Responses]
@@ -136,6 +148,22 @@ module HermesAgent
     #
     def runs
       @runs ||= Resources::Runs.new(@transport)
+    end
+
+    ##
+    # The skills resource (the inventory of skills the agent can load).
+    # @return [Resources::Skills]
+    #
+    def skills
+      @skills ||= Resources::Skills.new(@transport)
+    end
+
+    ##
+    # The toolsets resource (the inventory of the agent's toolsets).
+    # @return [Resources::Toolsets]
+    #
+    def toolsets
+      @toolsets ||= Resources::Toolsets.new(@transport)
     end
   end
 end
