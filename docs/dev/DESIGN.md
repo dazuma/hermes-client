@@ -63,9 +63,11 @@ lib/hermes_agent/client/
 
 - Request parameters are passed as **keyword arguments** using snake_case
   Ruby names, serialized to the JSON field names the server expects.
-- Because the field set is not fully known, each request method also accepts an
-  open `**extra` (merged into the request body) so callers can pass fields we
-  have not yet modeled without waiting on a gem release.
+- Because the field set is not fully known, each body-building create/update
+  method (chat, Responses and runs `create` / `stream_create`, the
+  `Conversation` verbs, jobs `create` / `update`) also accepts an open
+  `**extra` (merged into the request body) so callers can pass fields we have
+  not yet modeled without waiting on a gem release.
 - Optional parameters are **omitted from the body when `nil`**, so the server
   applies its own default.
 - `model:`, `provider:`, and `model_options:` are explicit keywords on
@@ -514,9 +516,9 @@ rate_limit_exceeded` with `Retry-After: 1`, other session-authority `503`s with
 
 ## Resource API
 
-Method signatures below are the intended high-level surface; exact body/field
-lists are filled in as we map them. `**extra` is omitted for brevity but
-present on every request method.
+Method signatures below match the implementation. `**extra` is omitted for
+brevity; it is accepted on the body-building create/update methods (see
+Request parameters).
 
 ### `client.chat` — Chat Completions (`POST /v1/chat/completions`, stateless)
 
@@ -799,7 +801,7 @@ workflow and Other run controls.
 - **Kind guard:** both respond methods raise `ArgumentError`, with no request,
   when `prompt.kind` is present and names the other kind (else the server
   answers a misleading `409 approval_not_pending`). A kind-less prompt passes.
-  Both return **`RunPromptResponse`** (renamed from `RunApprovalResponse`):
+  Both return **`RunPromptResponse`**:
   `run_id`, `status`, `prompt_id`, and strict `resolved?` /
   `already_resolved?` derived from `status`. `already_resolved` is a status,
   never raised: the prompt settled some other way (timeout, another answer)
@@ -833,7 +835,7 @@ workflow and Other run controls.
 ### `client.jobs` — Jobs API (scheduled background work, under `/api/jobs`)
 
 ```ruby
-client.jobs.list                              # GET    /api/jobs          => [Job]
+client.jobs.list(include_disabled: false)     # GET    /api/jobs          => [Job]
 client.jobs.create(name:, schedule:,          # POST   /api/jobs          => Job
                    prompt: nil, repeat: nil, deliver: nil, skills: nil,
                    timezone: nil, paused: nil, paused_reason: nil)
@@ -1028,10 +1030,9 @@ Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Health.
   event wrapper, and implements the block-or-enumerator contract. The
   `event_class:` may be a single `Entity` subclass (wrapping every frame) or a
   callable that picks the class from the frame's SSE `event:` name — the latter
-  lets one stream surface heterogeneous events (chat uses it to route
-  `hermes.tool.progress` frames to `ChatToolProgress` and everything else to
-  `ChatCompletionChunk`; Responses passes a single class since its event
-  identity is also carried in-payload as `type`). It is single-pass and
+  lets one stream surface heterogeneous events (chat routes its named frames
+  five ways and Responses splits off `hermes.status`; see Streaming → Event
+  wrapping). It is single-pass and
   HTTP-agnostic (it consumes anything yielding String chunks via `#each`), and
   builds the final aggregated object via an injected aggregator — for chat,
   `ChatCompletion.from_chunks`, which ignores non-chunk events (the chat stream

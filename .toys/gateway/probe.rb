@@ -42,7 +42,7 @@ flag :session_key, "--session-key=KEY" do
   desc "Send an X-Hermes-Session-Key request header"
 end
 flag :idempotency_key, "--idempotency-key=KEY" do
-  desc "Send an Idempotency-Key request header (server dedupes within ~5 min)"
+  desc "Send an Idempotency-Key request header (keys are durable server-side)"
 end
 flag :show_headers, "--show-headers" do
   desc "Dump all response headers (and request latency) to stderr"
