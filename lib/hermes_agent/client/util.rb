@@ -37,6 +37,25 @@ module HermesAgent
       end
 
       ##
+      # Build the optional request headers a create call can send: the
+      # session-continuity headers and the idempotency key. Each header is
+      # included only when its value is non-nil, so the result is nil-free (and
+      # empty when nothing is given).
+      #
+      # @param session_id [String, nil] Sent as `X-Hermes-Session-ID`.
+      # @param session_key [String, nil] Sent as `X-Hermes-Session-Key`.
+      # @param idempotency_key [String, nil] Sent as `Idempotency-Key`.
+      # @return [Hash{String=>String}]
+      #
+      def self.request_headers(session_id: nil, session_key: nil, idempotency_key: nil)
+        {
+          "X-Hermes-Session-ID" => session_id,
+          "X-Hermes-Session-Key" => session_key,
+          "Idempotency-Key" => idempotency_key,
+        }.compact
+      end
+
+      ##
       # Parse JSON from a payload the client expected to be JSON, mapping a
       # parse failure to {MalformedResponseError} so a raw `JSON::ParserError`
       # never leaks out. Shared by the non-streaming ({Transport#handle}) and

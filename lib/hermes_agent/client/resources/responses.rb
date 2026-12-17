@@ -32,11 +32,6 @@ module HermesAgent
         ##
         # Create a response.
         #
-        # No `model` is sent: the model is configured server-side and the
-        # server ignores a client-supplied one. (A caller who really wants to
-        # send fields we have not modeled — including `model` — can pass them
-        # through `extra`.)
-        #
         # @param input [String, Array<Hash>] The input: a plain string, or an
         #     array of input items (which may include `input_image` parts for
         #     inline images).
@@ -44,19 +39,32 @@ module HermesAgent
         #     to chain this turn onto. Omitted from the request when `nil`.
         # @param conversation [String, nil] A stable conversation name to chain
         #     this turn onto. Omitted from the request when `nil`.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this turn. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
+        #     turn. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header. It selects (or binds) the
+        #     conversation's session and scopes the agent's long-term memory.
+        #     Omitted from the request when `nil`.
         # @param idempotency_key [String, nil] An idempotency key, sent as the
-        #     `Idempotency-Key` request header. The server caches the result for
-        #     ~5 minutes and replays it for a repeat call carrying the same key
-        #     and an equivalent request, so a retry does not re-run the model.
-        #     The replay is **transparent**: the response is indistinguishable
-        #     from a fresh one (same status, no replay header, and a freshly
-        #     regenerated `id`), so there is no way — here or in the returned
-        #     entity — to tell whether a given call was served from the cache.
-        #     Reusing a key with a *different* request silently recomputes (no
-        #     error) and overwrites the cached entry. Honored only on this
-        #     non-streaming endpoint (not on {#stream_create}). Passing a key also
-        #     makes the call retryable after a dropped connection or timeout (see
-        #     {Configuration#max_retries}). After a read timeout, though, the
+        #     `Idempotency-Key` request header. Keys are durable on the server
+        #     (they survive a restart, and no expiry is documented). A repeat
+        #     call with the same key and payload **replays** the **identical**
+        #     stored response (same `id`) with no new model call. The replay
+        #     carries no replay signal, so the client cannot tell it from a
+        #     fresh result. Streaming and non-streaming calls share one record,
+        #     so a key first used here replays on {#stream_create} and vice
+        #     versa. A key stays spent even after its response is deleted.
+        #     Reusing a key with a different payload raises {ConflictError}.
+        #     Reuse a key only to retry the same request. Passing a key also
+        #     makes the call retryable after a dropped connection or timeout
+        #     (see {Configuration#max_retries}). After a read timeout, though, the
         #     first attempt is usually still running, and the server answers the
         #     retry with a {ConflictError} whose {APIError#code} is
         #     `unknown_execution` rather than a replay.
@@ -64,13 +72,20 @@ module HermesAgent
         #     body as-is.
         # @return [Entities::Response] The response. Its
         #     {Entities::SessionHeaders#session_id} carries the server-generated
-        #     session id from the response headers (this endpoint does not
-        #     accept a session on the request).
-        # @raise [APIError] If the server returns a non-2xx response.
+        #     session id from the response headers, and
+        #     {Entities::SessionHeaders#session_key} the echoed session key.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload, or
+        #     `unknown_execution` if it is reused before the first attempt
+        #     settled (the server won't re-run a request that may already have
+        #     executed).
+        # @raise [APIError] If the server returns another non-2xx response.
         #
-        def create(input:, previous_response_id: nil, conversation: nil, idempotency_key: nil, **extra)
-          body = build_body(input, previous_response_id, conversation, extra)
-          headers = idempotency_key ? {"Idempotency-Key" => idempotency_key} : nil
+        def create(input:, previous_response_id: nil, conversation: nil,
+                   model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)
+          body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
+                            model: model, provider: provider, model_options: model_options, extra: extra)
+          headers = Util.request_headers(session_key: session_key, idempotency_key: idempotency_key)
           result = @transport.post("/v1/responses", body, headers: headers)
           Entities::Response.new(result.body, **Util.session_headers(result.headers))
         end
@@ -90,16 +105,46 @@ module HermesAgent
         #     to chain onto. Omitted from the request when `nil`.
         # @param conversation [String, nil] A stable conversation name to chain
         #     onto. Omitted from the request when `nil`.
+        # @param model [String, nil] A model to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param provider [String, nil] A provider to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header (see {#create}). Omitted
+        #     from the request when `nil`.
+        # @param idempotency_key [String, nil] An idempotency key, sent as the
+        #     `Idempotency-Key` request header. Streaming and non-streaming
+        #     calls share one record: a repeat call with the same key and
+        #     payload replays the identical stored response (same `id`) with no
+        #     new model call, whichever method first used the key (see
+        #     {#create} for the full replay semantics). The server checks the
+        #     key before the stream opens, so a conflict raises before any
+        #     event. Passing a key also makes the call retryable after a
+        #     dropped connection or timeout, until the stream opens (see
+        #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload, or
+        #     `unknown_execution` if it is reused before the first attempt
+        #     settled (the server won't re-run a request that may already have
+        #     executed). Either is raised
+        #     before any event, because the server checks the key before the
+        #     stream opens.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
-        def stream_create(input:, previous_response_id: nil, conversation: nil, **extra, &)
+        def stream_create(input:, previous_response_id: nil, conversation: nil,
+                          model: nil, provider: nil, model_options: nil, session_key: nil,
+                          idempotency_key: nil, **extra, &)
           stream_response(on_result: nil, input: input, previous_response_id: previous_response_id,
-                          conversation: conversation, **extra, &)
+                          conversation: conversation, model: model, provider: provider,
+                          model_options: model_options, session_key: session_key,
+                          idempotency_key: idempotency_key, **extra, &)
         end
 
         ##
@@ -120,15 +165,29 @@ module HermesAgent
         #     chain onto. Omitted from the request when nil.
         # @param conversation [String, nil] A conversation name to chain onto.
         #     Omitted from the request when nil.
+        # @param model [String, nil] The model (see {#create}). Omitted when nil.
+        # @param provider [String, nil] The provider (see {#create}). Omitted
+        #     when nil.
+        # @param model_options [Hash, nil] The model options (see {#create}).
+        #     Omitted when nil.
+        # @param session_key [String, nil] Sent as the `X-Hermes-Session-Key`
+        #     request header (see {#create}). Omitted when nil.
+        # @param idempotency_key [String, nil] Sent as the `Idempotency-Key`
+        #     request header (see {#stream_create}). Omitted when nil.
         # @param extra [Hash] Additional request-body fields.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         #
-        def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil, **extra, &block)
-          body = build_body(input, previous_response_id, conversation, extra)
+        def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil,
+                            model: nil, provider: nil, model_options: nil, session_key: nil,
+                            idempotency_key: nil, **extra, &block)
+          body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
+                            model: model, provider: provider, model_options: model_options, extra: extra)
           body[:stream] = true
-          result = @transport.stream_post("/v1/responses", body)
+          result = @transport.stream_post("/v1/responses", body,
+                                          headers: Util.request_headers(session_key: session_key,
+                                                                        idempotency_key: idempotency_key))
           session = Util.session_headers(result.headers)
           stream = Stream.new(result.body, event_class: Entities::ResponseStreamEvent) do |events|
             response = Entities::Response.from_events(events, **session)
@@ -189,19 +248,27 @@ module HermesAgent
         private
 
         ##
-        # Build the request body, including chaining fields only when present.
+        # Build the request body, including each optional field only when it
+        # is non-nil. `extra` is merged in as-is.
         #
         # @param input [String, Array<Hash>] The input.
         # @param previous_response_id [String, nil] The prior response id.
         # @param conversation [String, nil] The conversation name.
+        # @param model [String, nil] The model.
+        # @param provider [String, nil] The provider.
+        # @param model_options [Hash, nil] The model options.
         # @param extra [Hash] Additional body fields.
         # @return [Hash] The request body.
         #
-        def build_body(input, previous_response_id, conversation, extra)
-          body = {input: input, **extra}
-          body[:previous_response_id] = previous_response_id if previous_response_id
-          body[:conversation] = conversation if conversation
-          body
+        def build_body(input:, previous_response_id:, conversation:, model:, provider:, model_options:, extra:)
+          {
+            input: input,
+            previous_response_id: previous_response_id,
+            conversation: conversation,
+            model: model,
+            provider: provider,
+            model_options: model_options,
+          }.compact.merge(extra)
         end
       end
     end

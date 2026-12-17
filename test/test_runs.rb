@@ -176,9 +176,25 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_equal("hello", transport.requested_body[:input])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hello")
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(
+      input: "hello", model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
+  end
+
+  it "declares model, provider, and model_options keywords on #create" do
+    params = ::HermesAgent::Client::Resources::Runs.instance_method(:create).parameters
+    [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
   end
 
   it "omits the optional fields when not given" do
@@ -208,6 +224,25 @@ describe ::HermesAgent::Client::Resources::Runs do
   it "sends session_id when given" do
     ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi", session_id: "sess-1")
     assert_equal("sess-1", transport.requested_body[:session_id])
+  end
+
+  it "sends session_key as an X-Hermes-Session-Key request header, not in the body" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi", session_key: "skey-1")
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+    refute(transport.requested_body.key?(:session_key))
+  end
+
+  it "sends the idempotency_key as an Idempotency-Key header alongside the session key" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    )
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+    refute(transport.requested_body.key?(:idempotency_key))
+  end
+
+  it "sends no request headers when neither session_key nor idempotency_key is given" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi")
+    assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
   end
 
   it "merges extra keyword arguments into the body" do

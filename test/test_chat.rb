@@ -342,9 +342,20 @@ describe ::HermesAgent::Client::Resources::Chat do
     assert_equal(messages, transport.requested_body[:messages])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Chat.new(transport).create(messages: messages)
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).create(
+      messages: messages, model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
   end
 
   it "merges extra keyword arguments into the body" do
@@ -400,6 +411,29 @@ describe "Resources::Chat#stream_create" do
     assert_equal(true, transport.requested_body[:stream])
   end
 
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, model: "fast", provider: "openrouter", model_options: {fast: true}
+    ).result
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({fast: true}, transport.requested_body[:model_options])
+  end
+
+  it "omits model, provider, and model_options when not given" do
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "declares model, provider, and model_options keywords on #create and #stream_create" do
+    [:create, :stream_create].each do |name|
+      params = ::HermesAgent::Client::Resources::Chat.instance_method(name).parameters
+      [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
+    end
+  end
+
   it "yields ChatCompletionChunk events and returns the assembled ChatCompletion (block form)" do
     deltas = []
     completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages) do |event|
@@ -418,6 +452,85 @@ describe "Resources::Chat#stream_create" do
     text = stream.each.filter_map(&:delta).join
     assert_equal("Hello world", text)
     assert_equal("Hello world", stream.result.choices.first.message.content)
+  end
+end
+
+describe "Resources::Chat#stream_create idempotency" do
+  let(:role_chunk) do
+    "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+  end
+  let(:conflict_chunk) do
+    "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]," \
+      "\"error\":{\"message\":\"admission_conflict\",\"type\":\"AuthorityRefusal\"}," \
+      "\"hermes\":{\"completed\":false,\"partial\":false,\"failed\":true}}\n\n"
+  end
+  let(:stop_chunk) do
+    "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n"
+  end
+  let(:conflict_transport) do
+    ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, conflict_chunk, "data: [DONE]\n\n"])
+  end
+  let(:messages) { [{role: "user", content: "hello"}] }
+
+  it "sends the idempotency_key as an Idempotency-Key header alongside session headers" do
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [stop_chunk, "data: [DONE]\n\n"])
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, session_id: "sid-1", idempotency_key: "abc-123"
+    ).result
+    assert_equal({"X-Hermes-Session-ID" => "sid-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+  end
+
+  it "raises ConflictError after the role chunk when the key conflicts (block form)" do
+    seen = []
+    error = assert_raises(::HermesAgent::Client::ConflictError) do
+      ::HermesAgent::Client::Resources::Chat.new(conflict_transport).stream_create(
+        messages: messages, idempotency_key: "abc-123"
+      ) { |event| seen << event }
+    end
+    assert_equal(["assistant"], seen.map(&:role))
+    assert_equal("admission_conflict", error.code)
+    assert_equal(200, error.status)
+    assert_equal("admission_conflict", error.message)
+    assert_equal("AuthorityRefusal", error.error["type"])
+    assert_equal("AuthorityRefusal", ::JSON.parse(error.body)["error"]["type"])
+  end
+
+  it "raises ConflictError after the role chunk when the key conflicts (enumerator form)" do
+    stream = ::HermesAgent::Client::Resources::Chat.new(conflict_transport).stream_create(
+      messages: messages, idempotency_key: "abc-123"
+    )
+    enum = stream.each
+    assert_equal("assistant", enum.next.role)
+    error = assert_raises(::HermesAgent::Client::ConflictError) { enum.next }
+    assert_equal("admission_conflict", error.code)
+  end
+
+  it "carries the stream's response headers onto the ConflictError" do
+    transport = ::HermesAgent::Tests::FakeTransport.new(
+      {}, [role_chunk, conflict_chunk, "data: [DONE]\n\n"], {"x-hermes-session-id" => "sid-9"}
+    )
+    error = assert_raises(::HermesAgent::Client::ConflictError) do
+      ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    end
+    assert_equal("sid-9", error.headers["x-hermes-session-id"])
+  end
+
+  it "does not raise on an in-band failure chunk of another error type" do
+    agent_error_chunk = conflict_chunk.sub("admission_conflict", "boom").sub("AuthorityRefusal", "agent_error")
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, agent_error_chunk, "data: [DONE]\n\n"])
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    assert_equal("error", completion.choices.first.finish_reason)
+  end
+
+  it "does not raise on a normal final chunk" do
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, stop_chunk, "data: [DONE]\n\n"])
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, idempotency_key: "abc-123"
+    ).result
+    assert_equal("Hi", completion.choices.first.message.content)
   end
 end
 

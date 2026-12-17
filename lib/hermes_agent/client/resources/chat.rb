@@ -33,42 +33,50 @@ module HermesAgent
         ##
         # Create a chat completion.
         #
-        # No `model` is sent: the model is configured server-side and the
-        # server ignores a client-supplied one. (A caller who really wants to
-        # send fields we have not modeled — including `model` — can pass them
-        # through `extra`.)
-        #
         # @param messages [Array<Hash>] The OpenAI-style message array. Each
         #     message is a hash such as `{role: "user", content: "…"}`;
         #     content may include `image_url` parts for inline images.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this turn. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
+        #     turn. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
         # @param session_id [String, nil] A session id to continue, sent as the
         #     `X-Hermes-Session-ID` request header. When omitted, the server
         #     generates a fresh one (returned on {Entities::SessionHeaders#session_id}).
         # @param session_key [String, nil] A session key, sent as the
         #     `X-Hermes-Session-Key` request header.
         # @param idempotency_key [String, nil] An idempotency key, sent as the
-        #     `Idempotency-Key` request header. The server caches the result for
-        #     ~5 minutes and replays it for a repeat call carrying the same key
-        #     and an equivalent request, so a retry does not re-run the model.
-        #     The replay is **transparent**: the response is indistinguishable
-        #     from a fresh one (same status, no replay header, and a freshly
-        #     regenerated `id`), so there is no way — here or in the returned
-        #     entity — to tell whether a given call was served from the cache.
-        #     Reusing a key with a *different* request silently recomputes (no
-        #     error) and overwrites the cached entry. Honored only on this
-        #     non-streaming endpoint (not on {#stream_create}). Passing a key also
-        #     makes the call retryable after a dropped connection or timeout (see
-        #     {Configuration#max_retries}).
+        #     `Idempotency-Key` request header. Keys are durable on the server
+        #     (they survive a restart, and no expiry is documented). A repeat
+        #     call with the same key and payload **replays** the first result
+        #     with no new model call. The replay is **transparent**: it carries
+        #     no replay signal, and its `id` and `created` are freshly
+        #     generated, so the client cannot tell a replay from a fresh
+        #     result. Streaming and non-streaming chat share one record, so a
+        #     key first used here replays on {#stream_create} and vice versa.
+        #     Reusing a key with a different payload raises {ConflictError}.
+        #     Reuse a key only to retry the same request. Passing a key also
+        #     makes the call retryable after a dropped connection or timeout
+        #     (see {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields (e.g. sampling
         #     parameters) merged into the body as-is.
         # @return [Entities::ChatCompletion] The completion, carrying the
         #     session headers returned by the server.
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
-        def create(messages:, session_id: nil, session_key: nil, idempotency_key: nil, **extra)
-          body = {messages: messages, **extra}
-          headers = session_request_headers(session_id, session_key)
-          headers["Idempotency-Key"] = idempotency_key if idempotency_key
+        def create(messages:, model: nil, provider: nil, model_options: nil,
+                   session_id: nil, session_key: nil, idempotency_key: nil, **extra)
+          body = {messages: messages, model: model, provider: provider, model_options: model_options}
+                 .compact.merge(extra)
+          headers = Util.request_headers(session_id: session_id, session_key: session_key,
+                                         idempotency_key: idempotency_key)
           result = @transport.post("/v1/chat/completions", body, headers: headers)
           Entities::ChatCompletion.new(result.body, **Util.session_headers(result.headers))
         end
@@ -89,10 +97,25 @@ module HermesAgent
         #
         # @param messages [Array<Hash>] The OpenAI-style message array (see
         #     {#create}).
+        # @param model [String, nil] A model to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param provider [String, nil] A provider to use for this turn (see
+        #     {#create}). Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options (see
+        #     {#create}). Omitted from the request when `nil`.
         # @param session_id [String, nil] A session id to continue, sent as the
         #     `X-Hermes-Session-ID` request header (see {#create}).
         # @param session_key [String, nil] A session key, sent as the
         #     `X-Hermes-Session-Key` request header (see {#create}).
+        # @param idempotency_key [String, nil] An idempotency key, sent as the
+        #     `Idempotency-Key` request header. Streaming and non-streaming chat
+        #     share one record, so a key first used by {#create} replays here
+        #     and vice versa (see {#create} for the full replay semantics). A
+        #     replayed stream carries the whole text in a single content chunk
+        #     and has no tool-progress events. Reusing a key with a different
+        #     payload raises {ConflictError} **mid-stream** (see below). Passing
+        #     a key also makes the call retryable after a dropped connection or
+        #     timeout, until the stream opens (see {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ChatCompletionChunk, Entities::ChatToolProgress]
@@ -100,15 +123,29 @@ module HermesAgent
         # @return [Entities::ChatCompletion, Stream] The assembled completion
         #     (carrying the server's session headers) when a block is given,
         #     otherwise the {Stream}.
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload. The
+        #     server reports this in-band on a `200` stream rather than as a
+        #     `409`, so it is raised while the stream is consumed, after the
+        #     opening role chunk has already been yielded (block form) or
+        #     returned by `each` (enumerator form). Its {APIError#status} is
+        #     `200`. The rule keys on the chunk's error type
+        #     (`AuthorityRefusal`), so another in-band refusal of that type,
+        #     rare in practice, raises it too with its own reason as the
+        #     {APIError#code}.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
-        def stream_create(messages:, session_id: nil, session_key: nil, **extra, &block)
-          body = {messages: messages, stream: true, **extra}
-          result = @transport.stream_post("/v1/chat/completions", body,
-                                          headers: session_request_headers(session_id, session_key))
+        def stream_create(messages:, model: nil, provider: nil, model_options: nil,
+                          session_id: nil, session_key: nil, idempotency_key: nil, **extra, &block)
+          body = {messages: messages, model: model, provider: provider, model_options: model_options}
+                 .compact.merge(stream: true, **extra)
+          headers = Util.request_headers(session_id: session_id, session_key: session_key,
+                                         idempotency_key: idempotency_key)
+          result = @transport.stream_post("/v1/chat/completions", body, headers: headers)
           session = Util.session_headers(result.headers)
+          chunk_builder = ChunkBuilder.new(result.headers)
           event_class = lambda do |name|
-            name == TOOL_PROGRESS_EVENT ? Entities::ChatToolProgress : Entities::ChatCompletionChunk
+            name == TOOL_PROGRESS_EVENT ? Entities::ChatToolProgress : chunk_builder
           end
           stream = Stream.new(result.body, event_class: event_class, terminator: "[DONE]") do |events|
             Entities::ChatCompletion.from_chunks(events, **session)
@@ -119,21 +156,65 @@ module HermesAgent
           stream.result
         end
 
-        private
-
         ##
-        # Build the session-continuity request headers, omitting either header
-        # the caller did not supply. Returns an empty hash when neither is set.
+        # Builds the chat stream's {Entities::ChatCompletionChunk}s. {Stream}
+        # calls `new` with each frame's parsed data on whatever its
+        # `event_class` returns, so this stands in for the chunk class and
+        # checks each chunk first.
         #
-        # @param session_id [String, nil] The session id, if any.
-        # @param session_key [String, nil] The session key, if any.
-        # @return [Hash{String=>String}]
+        # A streaming request that reuses an idempotency key with a different
+        # payload gets no `409`: the server answers `200` and reports the
+        # conflict in-band, as a chunk whose `error` has `"type" ==
+        # "AuthorityRefusal"`. The builder raises {ConflictError} for that
+        # chunk, so a key conflict raises the same class as on {#create}.
         #
-        def session_request_headers(session_id, session_key)
-          headers = {}
-          headers["X-Hermes-Session-ID"] = session_id if session_id
-          headers["X-Hermes-Session-Key"] = session_key if session_key
-          headers
+        # @private
+        class ChunkBuilder
+          ##
+          # The `error.type` of the server's in-band key-conflict chunk.
+          #
+          AUTHORITY_REFUSAL = "AuthorityRefusal"
+
+          ##
+          # @param headers [Hash{String=>String}] The stream's response headers,
+          #     carried onto a raised {ConflictError}.
+          #
+          def initialize(headers)
+            @headers = headers
+          end
+
+          ##
+          # Build the chunk for a frame's data.
+          #
+          # @param data [Hash] The parsed chunk.
+          # @return [Entities::ChatCompletionChunk]
+          # @raise [ConflictError] If the chunk is the in-band key conflict.
+          #
+          def new(data)
+            raise_on_key_conflict(data)
+            Entities::ChatCompletionChunk.new(data)
+          end
+
+          private
+
+          ##
+          # Raise {ConflictError} if the chunk's `error` is an
+          # `AuthorityRefusal`. Its `code` is filled from the message (the
+          # server's convention: the message is the code, e.g.
+          # `admission_conflict`), its `status` is the stream's real `200`, and
+          # its `body` is the chunk as JSON.
+          #
+          # @param data [Hash] The parsed chunk.
+          # @return [void]
+          #
+          def raise_on_key_conflict(data)
+            error = data["error"] if data.is_a?(::Hash)
+            return unless error.is_a?(::Hash) && error["type"] == AUTHORITY_REFUSAL
+
+            message = error["message"]
+            raise ConflictError.new(message, status: 200, body: ::JSON.generate(data), headers: @headers,
+                                             error: error.merge("code" => message))
+          end
         end
       end
     end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "hermes_agent/client/entities/run"
+require "hermes_agent/client/util"
 
 module HermesAgent
   class Client
@@ -33,12 +34,9 @@ module HermesAgent
         # Start a run.
         #
         # Returns as soon as the run is accepted; the returned {Entities::Run}
-        # carries only its `run_id` and an initial `status` of `"started"`. Poll
+        # carries only its `run_id` and an initial `status` of `"started"` (or,
+        # on an idempotent replay, the original run's current status). Poll
         # {#get} with that id to follow the run to a terminal status.
-        #
-        # No `model` is sent: the model is configured server-side. (A caller who
-        # really wants to send fields we have not modeled — including `model` —
-        # can pass them through `extra`.)
         #
         # @param input [String] The user prompt (required).
         # @param instructions [String, nil] A system directive layered over the
@@ -48,21 +46,60 @@ module HermesAgent
         #     the run's context. Omitted from the request when `nil`.
         # @param previous_response_id [String, nil] The id of a stored
         #     `/v1/responses` response whose context should be loaded into the
+        #     run. An unknown id is silently ignored (no error). Omitted from the
+        #     request when `nil`.
+        # @param session_id [String, nil] Selects the session the run belongs
+        #     to; an existing session's stored history is loaded into the run.
+        #     The server resolves the session from this, else the chained
+        #     response's session, else the `session_key` conversation, else the
+        #     run id. Omitted from the request when `nil`.
+        # @param model [String, nil] Selects a configured `model_routes` alias for
+        #     this run. A bare model name is honored only when the server enables
+        #     `direct_model_requests`; otherwise it is ignored and the server's
+        #     configured model is used. Omitted from the request when `nil`.
+        # @param provider [String, nil] Selects a configured provider for this
         #     run. Omitted from the request when `nil`.
-        # @param session_id [String, nil] A correlation label, stored and echoed
-        #     back on the poll. Omitted from the request when `nil`.
+        # @param model_options [Hash, nil] Per-run model options, passed through
+        #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
+        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        # @param session_key [String, nil] A session key, sent as the
+        #     `X-Hermes-Session-Key` request header. When no `session_id` is
+        #     given (and no chained response supplies one), it selects that
+        #     conversation's session. Omitted from the request when `nil`.
+        # @param idempotency_key [String, nil] An idempotency key, sent as the
+        #     `Idempotency-Key` request header. The server keeps run keys for
+        #     24 hours (see {Entities::Features#runs_idempotency}). A repeat
+        #     call with the same key and payload starts no new run: it returns
+        #     the **original** `run_id` with that run's **current** status, and
+        #     the body's `replayed` field is `true`. Reusing a key with a
+        #     different payload raises {ConflictError}. Reuse a key only to
+        #     retry the same request. Passing a key also makes the call
+        #     retryable after a dropped connection or timeout (see
+        #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `idempotency_key_conflict`
+        #     if `idempotency_key` was already used with a different payload.
+        # @raise [RateLimitError] If the server's cap on concurrent runs is
+        #     reached (`429`). The client retries it first (see
+        #     {Configuration#max_retries}).
+        # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(input:, instructions: nil, conversation_history: nil,
-                   previous_response_id: nil, session_id: nil, **extra)
-          body = {input: input, **extra}
-          body[:instructions] = instructions if instructions
-          body[:conversation_history] = conversation_history if conversation_history
-          body[:previous_response_id] = previous_response_id if previous_response_id
-          body[:session_id] = session_id if session_id
-          Entities::Run.new(@transport.post("/v1/runs", body).body)
+                   previous_response_id: nil, session_id: nil,
+                   model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)
+          body = {
+            input: input,
+            instructions: instructions,
+            conversation_history: conversation_history,
+            previous_response_id: previous_response_id,
+            session_id: session_id,
+            model: model,
+            provider: provider,
+            model_options: model_options,
+          }.compact.merge(extra)
+          headers = Util.request_headers(session_key: session_key, idempotency_key: idempotency_key)
+          Entities::Run.new(@transport.post("/v1/runs", body, headers: headers).body)
         end
 
         ##

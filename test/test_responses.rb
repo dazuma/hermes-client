@@ -391,9 +391,20 @@ describe ::HermesAgent::Client::Resources::Responses do
     assert_equal("hello", transport.requested_body[:input])
   end
 
-  it "does not send a model field" do
+  it "omits model, provider, and model_options when not given" do
     ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hello")
     refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(
+      input: "hello", model: "fast", provider: "openrouter", model_options: {reasoning_effort: "low"}
+    )
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({reasoning_effort: "low"}, transport.requested_body[:model_options])
   end
 
   it "omits previous_response_id and conversation when not given" do
@@ -443,9 +454,21 @@ describe ::HermesAgent::Client::Resources::Responses do
     assert_nil(response.session_key)
   end
 
-  it "does not send session request headers (responses ignores them)" do
+  it "sends no request headers when neither session_key nor idempotency_key is given" do
     ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hi")
     assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
+  end
+
+  it "sends session_key as an X-Hermes-Session-Key request header" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(input: "hi", session_key: "skey-1")
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+  end
+
+  it "sends the session key alongside the idempotency key" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    )
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
   end
 
   it "leaves session readers nil on a retrieved response (GET returns no session headers)" do
@@ -490,6 +513,46 @@ describe "Resources::Responses#stream_create" do
     assert_equal("/v1/responses", transport.requested_path)
     assert_equal("hi", transport.requested_body[:input])
     assert_equal(true, transport.requested_body[:stream])
+  end
+
+  it "sends model, provider, and model_options when given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(
+      input: "hi", model: "fast", provider: "openrouter", model_options: {fast: true}
+    ).result
+    assert_equal("fast", transport.requested_body[:model])
+    assert_equal("openrouter", transport.requested_body[:provider])
+    assert_equal({fast: true}, transport.requested_body[:model_options])
+  end
+
+  it "omits model, provider, and model_options when not given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi").result
+    refute(transport.requested_body.key?(:model))
+    refute(transport.requested_body.key?(:provider))
+    refute(transport.requested_body.key?(:model_options))
+  end
+
+  it "sends session_key as an X-Hermes-Session-Key request header" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi", session_key: "skey-1").result
+    assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+  end
+
+  it "sends the idempotency_key as an Idempotency-Key header alongside the session key" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    ).result
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+  end
+
+  it "sends no session key header when session_key is not given" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi").result
+    assert(transport.requested_headers.nil? || transport.requested_headers.empty?)
+  end
+
+  it "declares model, provider, and model_options keywords on the create methods" do
+    [:create, :stream_create, :stream_response].each do |name|
+      params = ::HermesAgent::Client::Resources::Responses.instance_method(name).parameters
+      [:model, :provider, :model_options].each { |kw| assert_includes(params, [:key, kw]) }
+    end
   end
 
   it "sends previous_response_id and conversation when chaining" do
@@ -623,13 +686,12 @@ describe "responses" do
       input = "Invent one surprising sentence about a mountain. Be unpredictable."
       first = client.responses.create(input: input, idempotency_key: key, temperature: 1.3)
       second = client.responses.create(input: input, idempotency_key: key, temperature: 1.3)
-      # The cached agent result is replayed, so the text is identical — yet the
-      # dedup is otherwise transparent: a fresh response id is minted per call.
+      # The replay is the identical stored response: same id, same text.
+      assert_equal(first.id, second.id, "expected the replay to return the original response")
       assert_equal(first.output_text, second.output_text)
-      refute_equal(first.id, second.id, "expected the replayed response to carry a freshly regenerated id")
     ensure
+      # Both calls name one stored response, so delete it once.
       client.responses.delete(first.id) if first&.id
-      client.responses.delete(second.id) if second&.id
     end
   end
 end
