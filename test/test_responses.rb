@@ -536,6 +536,13 @@ describe "Resources::Responses#stream_create" do
     assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
   end
 
+  it "sends the idempotency_key as an Idempotency-Key header alongside the session key" do
+    ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    ).result
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+  end
+
   it "sends no session key header when session_key is not given" do
     ::HermesAgent::Client::Resources::Responses.new(transport).stream_create(input: "hi").result
     assert(transport.requested_headers.nil? || transport.requested_headers.empty?)

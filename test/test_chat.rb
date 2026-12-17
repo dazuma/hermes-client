@@ -455,6 +455,68 @@ describe "Resources::Chat#stream_create" do
   end
 end
 
+describe "Resources::Chat#stream_create idempotency" do
+  let(:role_chunk) do
+    "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+  end
+  let(:conflict_chunk) do
+    "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]," \
+      "\"error\":{\"message\":\"admission_conflict\",\"type\":\"AuthorityRefusal\"}," \
+      "\"hermes\":{\"completed\":false,\"partial\":false,\"failed\":true}}\n\n"
+  end
+  let(:stop_chunk) do
+    "data: {\"object\":\"chat.completion.chunk\"," \
+      "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"},\"finish_reason\":\"stop\"}]}\n\n"
+  end
+  let(:conflict_transport) do
+    ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, conflict_chunk, "data: [DONE]\n\n"])
+  end
+  let(:messages) { [{role: "user", content: "hello"}] }
+
+  it "sends the idempotency_key as an Idempotency-Key header alongside session headers" do
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [stop_chunk, "data: [DONE]\n\n"])
+    ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, session_id: "sid-1", idempotency_key: "abc-123"
+    ).result
+    assert_equal({"X-Hermes-Session-ID" => "sid-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+  end
+
+  it "raises ConflictError after the role chunk when the key conflicts (block form)" do
+    seen = []
+    error = assert_raises(::HermesAgent::Client::ConflictError) do
+      ::HermesAgent::Client::Resources::Chat.new(conflict_transport).stream_create(
+        messages: messages, idempotency_key: "abc-123"
+      ) { |event| seen << event }
+    end
+    assert_equal(["assistant"], seen.map(&:role))
+    assert_equal("admission_conflict", error.code)
+    assert_equal(200, error.status)
+    assert_equal("admission_conflict", error.message)
+    assert_equal("AuthorityRefusal", error.error["type"])
+    assert_equal("AuthorityRefusal", ::JSON.parse(error.body)["error"]["type"])
+  end
+
+  it "raises ConflictError after the role chunk when the key conflicts (enumerator form)" do
+    stream = ::HermesAgent::Client::Resources::Chat.new(conflict_transport).stream_create(
+      messages: messages, idempotency_key: "abc-123"
+    )
+    enum = stream.each
+    assert_equal("assistant", enum.next.role)
+    error = assert_raises(::HermesAgent::Client::ConflictError) { enum.next }
+    assert_equal("admission_conflict", error.code)
+  end
+
+  it "does not raise on a normal final chunk" do
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, stop_chunk, "data: [DONE]\n\n"])
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(
+      messages: messages, idempotency_key: "abc-123"
+    ).result
+    assert_equal("Hi", completion.choices.first.message.content)
+  end
+end
+
 describe "Resources::Chat#stream_create with tool progress" do
   let(:tool_stream_chunks) do
     [

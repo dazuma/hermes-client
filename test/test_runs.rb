@@ -232,6 +232,14 @@ describe ::HermesAgent::Client::Resources::Runs do
     refute(transport.requested_body.key?(:session_key))
   end
 
+  it "sends the idempotency_key as an Idempotency-Key header alongside the session key" do
+    ::HermesAgent::Client::Resources::Runs.new(transport).create(
+      input: "hi", session_key: "skey-1", idempotency_key: "abc-123"
+    )
+    assert_equal({"X-Hermes-Session-Key" => "skey-1", "Idempotency-Key" => "abc-123"}, transport.requested_headers)
+    refute(transport.requested_body.key?(:idempotency_key))
+  end
+
   it "sends no request headers when neither session_key nor idempotency_key is given" do
     ::HermesAgent::Client::Resources::Runs.new(transport).create(input: "hi")
     assert(transport.requested_headers.nil? || transport.requested_headers.empty?)

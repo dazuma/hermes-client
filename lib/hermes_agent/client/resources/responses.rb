@@ -74,7 +74,12 @@ module HermesAgent
         #     {Entities::SessionHeaders#session_id} carries the server-generated
         #     session id from the response headers, and
         #     {Entities::SessionHeaders#session_key} the echoed session key.
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload, or
+        #     `unknown_execution` if it is reused before the first attempt
+        #     settled (the server won't re-run a request that may already have
+        #     executed).
+        # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(input:, previous_response_id: nil, conversation: nil,
                    model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)
@@ -109,18 +114,37 @@ module HermesAgent
         # @param session_key [String, nil] A session key, sent as the
         #     `X-Hermes-Session-Key` request header (see {#create}). Omitted
         #     from the request when `nil`.
+        # @param idempotency_key [String, nil] An idempotency key, sent as the
+        #     `Idempotency-Key` request header. Streaming and non-streaming
+        #     calls share one record: a repeat call with the same key and
+        #     payload replays the identical stored response (same `id`) with no
+        #     new model call, whichever method first used the key (see
+        #     {#create} for the full replay semantics). The server checks the
+        #     key before the stream opens, so a conflict raises before any
+        #     event. Passing a key also makes the call retryable after a
+        #     dropped connection or timeout, until the stream opens (see
+        #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+        #     `idempotency_key` was already used with a different payload, or
+        #     `unknown_execution` if it is reused before the first attempt
+        #     settled (the server won't re-run a request that may already have
+        #     executed). Either is raised
+        #     before any event, because the server checks the key before the
+        #     stream opens.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
         def stream_create(input:, previous_response_id: nil, conversation: nil,
-                          model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &)
+                          model: nil, provider: nil, model_options: nil, session_key: nil,
+                          idempotency_key: nil, **extra, &)
           stream_response(on_result: nil, input: input, previous_response_id: previous_response_id,
                           conversation: conversation, model: model, provider: provider,
-                          model_options: model_options, session_key: session_key, **extra, &)
+                          model_options: model_options, session_key: session_key,
+                          idempotency_key: idempotency_key, **extra, &)
         end
 
         ##
@@ -148,18 +172,22 @@ module HermesAgent
         #     Omitted when nil.
         # @param session_key [String, nil] Sent as the `X-Hermes-Session-Key`
         #     request header (see {#create}). Omitted when nil.
+        # @param idempotency_key [String, nil] Sent as the `Idempotency-Key`
+        #     request header (see {#stream_create}). Omitted when nil.
         # @param extra [Hash] Additional request-body fields.
         # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         #
         def stream_response(on_result:, input:, previous_response_id: nil, conversation: nil,
-                            model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &block)
+                            model: nil, provider: nil, model_options: nil, session_key: nil,
+                            idempotency_key: nil, **extra, &block)
           body = build_body(input: input, previous_response_id: previous_response_id, conversation: conversation,
                             model: model, provider: provider, model_options: model_options, extra: extra)
           body[:stream] = true
           result = @transport.stream_post("/v1/responses", body,
-                                          headers: Util.request_headers(session_key: session_key))
+                                          headers: Util.request_headers(session_key: session_key,
+                                                                        idempotency_key: idempotency_key))
           session = Util.session_headers(result.headers)
           stream = Stream.new(result.body, event_class: Entities::ResponseStreamEvent) do |events|
             response = Entities::Response.from_events(events, **session)

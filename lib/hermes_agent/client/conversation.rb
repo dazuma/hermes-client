@@ -79,14 +79,27 @@ module HermesAgent
       # @param session_key [String, nil] A session key, sent as the
       #     `X-Hermes-Session-Key` request header (see
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param idempotency_key [String, nil] An idempotency key, sent as the
+      #     `Idempotency-Key` request header (see
+      #     {Resources::Responses#create}). Reuse a key only to retry the same
+      #     turn: the retried turn replays the original response (same `id`),
+      #     so {#last_response_id} ends up as after the first success. Passing
+      #     a key also makes the call retryable after a dropped connection or
+      #     timeout (see {Configuration#max_retries}).
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @return [Entities::Response] The response. Its id becomes
       #     {#last_response_id}.
-      # @raise [APIError] If the server returns a non-2xx response.
+      # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+      #     `idempotency_key` was already used with a different payload, or
+      #     `unknown_execution` if it is reused before the first attempt
+      #     settled.
+      # @raise [APIError] If the server returns another non-2xx response.
       #
-      def create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, **extra)
+      def create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil,
+                 **extra)
         response = @responses.create(input: input, **chaining, model: model, provider: provider,
-                                     model_options: model_options, session_key: session_key, **extra)
+                                     model_options: model_options, session_key: session_key,
+                                     idempotency_key: idempotency_key, **extra)
         capture(response)
         response
       end
@@ -110,16 +123,29 @@ module HermesAgent
       # @param session_key [String, nil] A session key, sent as the
       #     `X-Hermes-Session-Key` request header (see
       #     {Resources::Responses#create}). Omitted from the request when `nil`.
+      # @param idempotency_key [String, nil] An idempotency key, sent as the
+      #     `Idempotency-Key` request header (see
+      #     {Resources::Responses#create}). Reuse a key only to retry the same
+      #     turn: the retried turn replays the original response (same `id`),
+      #     so {#last_response_id} ends up as after the first success. Passing
+      #     a key also makes the call retryable after a dropped connection or
+      #     timeout, until the stream opens (see {Configuration#max_retries}).
       # @param extra [Hash] Additional request-body fields merged into the body.
       # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
       # @return [Entities::Response, Stream] The assembled response when a block
       #     is given, otherwise the {Stream}.
-      # @raise [APIError] If the server returns a non-2xx response.
+      # @raise [ConflictError] With {APIError#code} `admission_conflict` if
+      #     `idempotency_key` was already used with a different payload, or
+      #     `unknown_execution` if it is reused before the first attempt
+      #     settled. Either is raised before any event.
+      # @raise [APIError] If the server returns another non-2xx response.
       #
-      def stream_create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, **extra, &)
+      def stream_create(input:, model: nil, provider: nil, model_options: nil, session_key: nil,
+                        idempotency_key: nil, **extra, &)
         @responses.stream_response(
           on_result: method(:capture), input: input, **chaining, model: model, provider: provider,
-          model_options: model_options, session_key: session_key, **extra, &
+          model_options: model_options, session_key: session_key, idempotency_key: idempotency_key,
+          **extra, &
         )
       end
 

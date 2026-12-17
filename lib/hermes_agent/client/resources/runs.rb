@@ -61,13 +61,25 @@ module HermesAgent
         #     `X-Hermes-Session-Key` request header. When no `session_id` is
         #     given (and no chained response supplies one), it selects that
         #     conversation's session. Omitted from the request when `nil`.
+        # @param idempotency_key [String, nil] An idempotency key, sent as the
+        #     `Idempotency-Key` request header. The server keeps run keys for
+        #     24 hours (see {Entities::Features#runs_idempotency}). A repeat
+        #     call with the same key and payload starts no new run: it returns
+        #     the **original** `run_id` with that run's **current** status, and
+        #     the body's `replayed` field is `true`. Reusing a key with a
+        #     different payload raises {ConflictError}. Reuse a key only to
+        #     retry the same request. Passing a key also makes the call
+        #     retryable after a dropped connection or timeout (see
+        #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged in as-is.
         # @return [Entities::Run] The accepted run (minimal: `run_id` + status).
-        # @raise [APIError] If the server returns a non-2xx response.
+        # @raise [ConflictError] With {APIError#code} `idempotency_key_conflict`
+        #     if `idempotency_key` was already used with a different payload.
+        # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(input:, instructions: nil, conversation_history: nil,
                    previous_response_id: nil, session_id: nil,
-                   model: nil, provider: nil, model_options: nil, session_key: nil, **extra)
+                   model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)
           body = {
             input: input,
             instructions: instructions,
@@ -78,7 +90,7 @@ module HermesAgent
             provider: provider,
             model_options: model_options,
           }.compact.merge(extra)
-          headers = Util.request_headers(session_key: session_key)
+          headers = Util.request_headers(session_key: session_key, idempotency_key: idempotency_key)
           Entities::Run.new(@transport.post("/v1/runs", body, headers: headers).body)
         end
 

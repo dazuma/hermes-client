@@ -131,6 +131,16 @@ describe ::HermesAgent::Client::Conversation do
       refute(transport.requested_body.key?(:session_key))
     end
 
+    it "passes idempotency_key straight through as an Idempotency-Key request header" do
+      transport = ::HermesAgent::Tests::FakeTransport.new("id" => "resp_1", "object" => "response")
+      convo = ::HermesAgent::Client::Conversation.new(
+        ::HermesAgent::Client::Resources::Responses.new(transport)
+      )
+      convo.create(input: "hi", idempotency_key: "abc-123")
+      assert_equal({"Idempotency-Key" => "abc-123"}, transport.requested_headers)
+      refute(transport.requested_body.key?(:idempotency_key))
+    end
+
     it "declares model, provider, and model_options keywords on #create and #stream_create" do
       [:create, :stream_create].each do |name|
         params = ::HermesAgent::Client::Conversation.instance_method(name).parameters
@@ -245,6 +255,12 @@ describe ::HermesAgent::Client::Conversation do
       convo.stream_create(input: "hi", model: "fast", session_key: "skey-1").result
       assert_equal("fast", transport.requested_body[:model])
       assert_equal({"X-Hermes-Session-Key" => "skey-1"}, transport.requested_headers)
+    end
+
+    it "passes idempotency_key through on a streamed turn" do
+      convo.stream_create(input: "hi", idempotency_key: "abc-123").result
+      assert_equal({"Idempotency-Key" => "abc-123"}, transport.requested_headers)
+      refute(transport.requested_body.key?(:idempotency_key))
     end
   end
 end
