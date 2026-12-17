@@ -92,7 +92,7 @@ module HermesAgent
       # @return [Integer, nil]
       #
       def limit
-        @paging.fetch("limit") { @params[:limit] }
+        @paging["limit"] || @params[:limit]
       end
 
       ##
@@ -102,7 +102,7 @@ module HermesAgent
       # @return [Integer, nil]
       #
       def offset
-        @paging.fetch("offset") { @params[:offset] }
+        @paging["offset"] || @params[:offset]
       end
 
       ##
@@ -147,6 +147,13 @@ module HermesAgent
       # this is certainly the last page), otherwise `true`. A `true` answer
       # can still lead to an empty next page. It is also `false` when
       # {#limit} is not a positive integer, since paging could not advance.
+      #
+      # On a list that repeats rows on every page (the sessions list appends
+      # every pinned session to each page), `true` can persist past the real
+      # end: once {#limit} or more repeated rows pad each page, every page
+      # looks full. A loop over {#next_page} that stops only on `nil` then
+      # never ends; use {#auto_paging_each}, which also stops on a page with
+      # no unseen row, or apply that check yourself.
       #
       # @return [boolean]
       #

@@ -241,5 +241,39 @@ describe ::HermesAgent::Client::Page do
       page = make_page({"data" => [{"id" => "d"}]}, {limit: 2, offset: 0, order: "latest"})
       assert_raises(::ArgumentError) { page.auto_paging_each }
     end
+
+    it "refuses to walk a latest page that next_page can still step from" do
+      page = make_page(transcript_body(["d", "e"], limit: 2, order: "latest"), {limit: 2, offset: 0, order: "latest"})
+      bodies << transcript_body(["b", "c"], limit: 2, offset: 2, order: "latest")
+      assert_raises(::ArgumentError) { page.auto_paging_each }
+      assert_equal(["b", "c"], page.next_page.map(&:id))
+    end
+
+    it "returns nil with a block" do
+      page = make_page(list_body(["a"], limit: 2), {limit: 2, offset: 0})
+      assert_nil(page.auto_paging_each { |_row| nil })
+    end
+
+    it "always yields rows without an id, which count as unseen" do
+      page = make_page({"data" => [{"x" => 1}, {"x" => 2}], "limit" => 2, "offset" => 0}, {limit: 2, offset: 0})
+      bodies << {"data" => [{"x" => 1}], "limit" => 2, "offset" => 2}
+      assert_equal([1, 2, 1], page.auto_paging_each.map { |row| row["x"] }.to_a)
+      assert_equal(1, fetched.size)
+    end
+  end
+
+  describe "missing or null paging fields" do
+    it "falls back to the request params when the body's limit and offset are null" do
+      page = make_page({"data" => [{"id" => "a"}], "limit" => nil, "offset" => nil}, {limit: 1, offset: 3})
+      assert_equal(1, page.limit)
+      assert_equal(3, page.offset)
+      assert_predicate(page, :more?)
+    end
+
+    it "has no more when limit is absent from both body and params" do
+      page = make_page({"data" => [{"id" => "a"}]}, {offset: 0})
+      refute_predicate(page, :more?)
+      assert_nil(page.next_page)
+    end
   end
 end
