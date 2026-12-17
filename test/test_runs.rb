@@ -362,6 +362,18 @@ describe ::HermesAgent::Client::Resources::Runs do
     assert_nil(run.session_key)
   end
 
+  it "wraps the full poll projection a stop returns for a queued or terminal run" do
+    cancelled = ::HermesAgent::Tests::FakeTransport.new(
+      "object" => "hermes.run", "run_id" => "run_1", "status" => "cancelled", "admission_id" => "adm_1",
+      "execution_generation" => 1, "output" => "", "usage" => {"input_tokens" => 5, "total_tokens" => 5},
+      "pending_controls" => []
+    )
+    run = ::HermesAgent::Client::Resources::Runs.new(cancelled).stop("run_1")
+    assert_equal("cancelled", run.status)
+    assert_equal("", run.output)
+    assert_equal(5, run.usage.total_tokens)
+  end
+
   it "posts to the /v1/runs/{id}/approval path with the choice" do
     ::HermesAgent::Client::Resources::Runs.new(approval_transport).respond_approval("run_1", choice: "deny")
     assert_equal("/v1/runs/run_1/approval", approval_transport.requested_path)

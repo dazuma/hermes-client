@@ -317,10 +317,12 @@ module HermesAgent
       #   is older than the retained backlog ({#oldest_retained_seq},
       #   {#requested_seq}). It has no {#seq}.
       # - Terminal: `run.completed`, `run.cancelled`, `run.failed`, and
-      #   `run.interrupted` (see {.terminal}). They carry {#completed?},
-      #   {#partial?}, {#interrupted?}, and may carry {#turn_exit_reason},
-      #   {#runtime}, {#pending_steer}, {#output}, and {#usage}; `run.failed`
-      #   and `run.interrupted` carry an {#error} string.
+      #   `run.interrupted` (see {.terminal}). `run.completed`,
+      #   `run.cancelled`, and `run.failed` carry {#completed?}, {#partial?},
+      #   and {#interrupted?}, and may carry {#turn_exit_reason}, {#runtime},
+      #   {#pending_steer}, {#output}, and {#usage}. `run.failed` carries an
+      #   {#error} string; `run.interrupted` (gateway shutdown) carries only
+      #   that.
       #
       class RunEvent < Entity
         ##
@@ -461,7 +463,8 @@ module HermesAgent
         end
 
         ##
-        # The assembled final assistant text on a `run.completed` event.
+        # The assembled final assistant text on a `run.completed` event. A
+        # `run.failed` for a partial or budget-exhausted turn also carries it.
         # @return [String, nil]
         #
         def output
@@ -469,8 +472,9 @@ module HermesAgent
         end
 
         ##
-        # The token usage on a `run.completed` event, wrapped in a {RunUsage}.
-        # Returns `nil` when the field is absent.
+        # The token usage on a `run.completed` event (or a partial or
+        # budget-exhausted `run.failed`), wrapped in a {RunUsage}. Returns
+        # `nil` when the field is absent.
         # @return [RunUsage, nil]
         #
         def usage
@@ -479,8 +483,9 @@ module HermesAgent
         end
 
         ##
-        # Whether the turn completed, on a terminal `run.*` event. `nil` on
-        # other events.
+        # Whether the turn completed, on a `run.completed`,
+        # `run.cancelled`, or `run.failed` event. `nil` on other events,
+        # including `run.interrupted`.
         # @return [boolean, nil]
         #
         def completed?
@@ -488,8 +493,9 @@ module HermesAgent
         end
 
         ##
-        # Whether the turn ended with a partial result, on a terminal `run.*`
-        # event. `nil` on other events.
+        # Whether the turn ended with a partial result, on a `run.completed`,
+        # `run.cancelled`, or `run.failed` event. `nil` on other events,
+        # including `run.interrupted`.
         # @return [boolean, nil]
         #
         def partial?
@@ -497,8 +503,10 @@ module HermesAgent
         end
 
         ##
-        # Whether the turn was interrupted (e.g. by a stop), on a terminal
-        # `run.*` event. `nil` on other events.
+        # Whether the turn was interrupted (e.g. by a stop), on a
+        # `run.completed`, `run.cancelled`, or `run.failed` event. `nil` on
+        # other events, including `run.interrupted` (which carries only
+        # {#error}).
         # @return [boolean, nil]
         #
         def interrupted?

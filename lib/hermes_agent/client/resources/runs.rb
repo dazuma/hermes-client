@@ -10,7 +10,8 @@ module HermesAgent
       # The runs resource: the Runs API (`/v1/runs`) for long-running agent
       # runs. Unlike chat completions and the Responses API, a run is
       # **server-side asynchronous**: {#create} returns immediately (HTTP `202`)
-      # with a minimal {Entities::Run} carrying only its `run_id` and `status`,
+      # with a minimal {Entities::Run} carrying its `run_id`, `status`, and
+      # {Entities::Run#replayed?},
       # and progress is tracked by polling {#get} or by subscribing to its
       # event stream with {#stream_events}. On a server configured with an API
       # key, these calls require a bearer token (see {Client} / {Configuration}).
@@ -145,7 +146,7 @@ module HermesAgent
 
         ##
         # Stream a run's events as they occur (its tool-call progress, token
-        # deltas, reasoning, approval prompts, and lifecycle), following the
+        # deltas, approval and clarify prompts, and lifecycle), following the
         # block-or-enumerator pattern.
         #
         # With a block, each {Entities::RunEvent} is yielded as it arrives and
@@ -159,23 +160,32 @@ module HermesAgent
         # **Resuming.** The client never reconnects on its own. Each event's
         # {Entities::RunEvent#seq} is its position; to resume, call again with
         # `after:` set to the last `seq` seen, and the server sends only the
-        # events after it:
+        # events after it. A stream can be cut short two ways: the server
+        # closes it early (the slow-consumer close below), so it ends without
+        # a terminal event and the result is `nil`; or the connection drops or
+        # a read times out, which raises {ConnectionError} or {TimeoutError}
+        # from the iteration. Both are resumed the same way. Record the
+        # terminal event inside the block, since a drop can come after it was
+        # yielded:
         #
         #     last_seq = nil
         #     terminal = nil
-        #     loop do
-        #       terminal = client.runs.stream_events(run_id, after: last_seq) do |event|
-        #         last_seq = event.seq if event.seq
-        #         # handle the event…
+        #     until terminal
+        #       begin
+        #         client.runs.stream_events(run_id, after: last_seq) do |event|
+        #           last_seq = event.seq if event.seq
+        #           terminal = event if HermesAgent::Client::Entities::RunEvent.terminal([event])
+        #           # handle the event…
+        #         end
+        #       rescue HermesAgent::Client::ConnectionError, HermesAgent::Client::TimeoutError
+        #         # cut short mid-stream: resume after last_seq
         #       end
-        #       break if terminal
         #     end
         #
-        # The result is `nil` (no terminal event in this stream) in two cases:
-        # the stream was cut short (a dropped connection, or the
-        # slow-consumer close below), so resume; or it resumed *after* the
-        # terminal event's `seq`, so the stream was empty and the caller
-        # already has the terminal event. (The loop above assumes the first.)
+        # (A real caller would also bound the attempts.) The result is `nil`
+        # (no terminal event in this stream) when the server closed the stream
+        # early, or when the stream resumed *after* the terminal event's
+        # `seq`, so it was empty and the caller already has the terminal event.
         #
         # Caveats:
         #
