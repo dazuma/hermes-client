@@ -51,6 +51,7 @@ lib/hermes_agent/client/
   transport.rb        # HermesAgent::Client::Transport  (HTTP + auth + JSON)
   stream.rb           # HermesAgent::Client::Stream     (SSE, block-or-enumerator)
   entity.rb           # HermesAgent::Client::Entity      (base wrapper)
+  page.rb             # HermesAgent::Client::Page        (one page of a paged list)
   errors.rb           # HermesAgent::Client::Error and subclasses
   resources/          # one file per resource group, under Client::Resources
     chat.rb, responses.rb, runs.rb, jobs.rb,
