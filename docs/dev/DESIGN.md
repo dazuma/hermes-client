@@ -254,11 +254,21 @@ means for the client:
   `ConflictError` with that reason as `#code`. Other in-band failure chunks
   (another `error.type`, e.g. `agent_error`) are not covered by this rule; see
   the next bullet.
+- **Session chat's stream refusal is a `ConflictError` too.** A non-API-source
+  session gets `409 permission_denied` on sync `sessions.chat`, but a `200`
+  stream with an `error` event (`message: "permission_denied"`, no `code`) on
+  `stream_chat`. `stream_chat` raises `ConflictError` when that frame arrives,
+  with `#status == 200`, `#code == "permission_denied"` (from the message) and
+  `#body` the frame as JSON. The check is a private event builder in
+  `Resources::Sessions`; `Stream` stays generic. Any other `error` event is an
+  in-band turn failure (next bullet).
 - **In-band turn failures are surfaced through readers, never raised.** A
   partial or failed turn often still has usable text (e.g. the agent's wrap-up
   after it runs out of its iteration budget), so the client returns it, as
   Responses (`status: "failed"`, `Response#error`) and Runs (`run.failed`)
-  already do. Chat reports it on the completion: `ChatCompletion#hermes` (a
+  already do, and session chat reports in `SessionChatCompletion#status`
+  (plus `#error` for a streamed `error` event). Chat reports it on the
+  completion: `ChatCompletion#hermes` (a
   `ChatOutcome`, present only when the turn did not complete cleanly), the
   streamed `ChatCompletion#error` (a `ChatStreamError`), and the choice's
   `finish_reason`. Only two such failures raise: the streaming
@@ -317,7 +327,7 @@ types, separate from text deltas, so they do not pollute assistant text.
 
 #### Event wrapping & aggregation
 
-The three streams frame events differently (full frame shapes, event sequences,
+The four streams frame events differently (full frame shapes, event sequences,
 and field lists in [`hermes-api-server.md`](hermes-api-server.md) under each
 endpoint's streaming notes). `Stream` is told how to **classify** and how to
 **aggregate** per endpoint:
@@ -378,6 +388,13 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     string. Each frame also carries an SSE `id:` line and a matching in-payload
     `seq`; `Stream` ignores `id:` (it stays generic SSE), and callers read the
     position from `RunEvent#seq` (see the runs resource section for resume).
+  - **Session chat** passes a single class (`SessionChatEvent`) plus
+    **`name_key: "event"`**. Its payloads carry no event name, so this
+    generic `Stream.new` option merges `name_key => <SSE event: name>` into
+    the parsed hash before wrapping, unless the key is already present
+    (`approval.request` already carries `event`) or the frame is unnamed.
+    The other streams don't pass it and are unchanged. (A callable returning
+    a non-`Entity` factory was the rejected alternative.)
 - **Aggregation** — the injected aggregator builds the final return object:
   - **Chat** sends no final aggregate object, so **`ChatCompletion.from_chunks`**
     reconstructs one from the deltas (and ignores every non-chunk event): the
@@ -398,6 +415,10 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     `run.interrupted`). Other `run.*` events (`run.steered`, `run.queued`) are
     not terminal. It means "the terminal event seen *in this stream*", so it is
     `nil` for a stream cut short or one resumed past the terminal event.
+  - **Session chat** rebuilds the sync `SessionChatCompletion` from the
+    terminal `run.*` event plus `assistant.completed.content` (or from an
+    in-band `error` event, as a `failed` result); `nil` when cut short. See
+    `client.sessions` › Session chat.
 - **`ResponseOutputItem` tolerates representation drift** (the server returns the
   same logical item two ways — see the wire doc's "representation differences"):
   - `#output` may be an **Array** of content parts (streaming) or a **raw JSON
@@ -1032,8 +1053,9 @@ client.sessions.fork(id, new_id: nil, title: nil,   # POST   /api/sessions/{id}/
 The gateway's **sessions**: every turn from every surface lands in one (see
 **Session** and its neighbors in [`GLOSSARY.md`](../../GLOSSARY.md)). The
 endpoints live under `/api`, not `/v1`, so `Sessions` carries its own prefix,
-like `Jobs`. Session chat (`/api/sessions/{id}/chat[/stream]`) is designed
-separately. Full wire detail: [`hermes-api-server.md`](hermes-api-server.md) →
+like `Jobs`. Session chat (`/api/sessions/{id}/chat[/stream]`) is the
+`chat` / `stream_chat` pair, specified below under **Session chat**. Full wire
+detail: [`hermes-api-server.md`](hermes-api-server.md) →
 Sessions.
 
 **Client API decisions:**
@@ -1136,6 +1158,132 @@ OpenAI shape plus `call_id` / `response_item_id`; not wrapped), `tool_name`,
 helpers. YARD warns that roles include `session_meta` (with `nil` content) and
 may grow, and that `display_kind` is unreliable for telling user turns apart
 (a genuine session-chat user turn comes back `"internal_notification"`).
+
+#### Session chat (`POST /api/sessions/{id}/chat`, `…/chat/stream`)
+
+```ruby
+client.sessions.chat(id, message:,                  # POST /api/sessions/{id}/chat        => SessionChatCompletion
+                     instructions: nil, author: nil,
+                     model: nil, provider: nil, model_options: nil, **extra)
+client.sessions.stream_chat(id, message:, …same keywords…, &block)
+                                                    # POST /api/sessions/{id}/chat/stream (SSE)
+                                                    #   streams SessionChatEvent; result SessionChatCompletion (or nil)
+```
+
+Runs one **turn** on an **existing** session, with context loaded from its
+**transcript** (an unknown id is `404 session_not_found`, raised before any
+stream opens). Wire detail: [`hermes-api-server.md`](hermes-api-server.md) →
+Session chat.
+
+**Placement and request.**
+
+- The verbs live on `client.sessions`, not on the `Session` entity (entities
+  hold no fetch hook) and not on a separate resource or handle. The id is
+  positional, like every other sessions method; streaming follows the
+  `stream_` prefix convention.
+- `message:` (required) follows the wire's primary key (alias `input`): a
+  String, or a chat-completions content-parts Array for images.
+  `instructions:` (wire `system_message`; the server takes both) matches runs
+  and Responses; YARD says it applies to **this turn only** and is not
+  persisted. `author:` is a passthrough Hash (memory attribution).
+  `model:` / `provider:` / `model_options:` follow Request parameters;
+  `require_model_lock` goes through `**extra`, consistent with leaving the
+  model lock unwrapped.
+- **No `session_key:`**: the route only echoes `X-Hermes-Session-Key`, so it
+  has no effect. **No `idempotency_key:`**: the server ignores the header and
+  a repeat runs a **second turn**; YARD says so. Retries are unchanged (see
+  Retries): these are keyless POSTs, retried only on `429` / `503`, never
+  after a transport failure (which would double the turn).
+- **Conversation vs. transcript.** YARD on both verbs says context comes from
+  the session's transcript, and that a session a Responses **Conversation**
+  also writes to gives the two surfaces different histories (the Conversation
+  reads stored responses, not the transcript), so don't mix them on one
+  session. `responses.create` and `Responses#conversation` carry the mirror
+  sentence. Wire evidence: → Sessions › Sessions and the other surfaces.
+
+**`SessionChatCompletion`** (`entities/session_chat.rb`, with the other
+session-chat entities): the sync body (`object:
+"hermes.session.chat.completion"`), and also the stream's aggregate.
+
+- `status` with strict `completed?` / `failed?` / `incomplete?` /
+  `cancelled?` carries the turn's **Outcome**. A failed or partial turn is
+  still a `200` with no error field, so **nothing raises**; YARD says
+  `status` is the only signal.
+- `session_id` is the **effective** id (it can differ from the path id after
+  a mid-turn compression; YARD says so). No header readers: the session-key
+  echo is unused.
+- `message` → **`SessionChatMessage`** (`role`, `content`); convenience
+  **`text`** = `message.content`.
+- `usage` → **`SessionChatUsage`** (`input_tokens` / `output_tokens` /
+  `total_tokens`, Responses-style).
+- `runtime` → **`RunRuntime`**, reused because it is the same server dict
+  (the `ChatApprovalRequest#prompt` → `RunPrompt` precedent);
+  `model_lock` stays in it.
+- Stream-only, `nil` on a sync result: **`run_id`** (the handle for
+  `runs.get` / `runs.stop`) and **`error`** (String; see the stream rules
+  below).
+
+**`SessionChatEvent`** (one class for the whole dialect, on the `RunEvent`
+precedent; not `RunEvent` itself, whose shapes differ). The payloads carry no
+event name, so `Stream` injects the SSE `event:` name (see Streaming → Event
+wrapping, `name_key:`). Readers:
+
+- `event`; the envelope `session_id`, `run_id`, `seq`, `ts`.
+- `message_id`: the payload's `message_id`, falling back to `message["id"]`
+  on `message.started`, so one reader serves every event. It is the turn's
+  stream id, **not** a transcript row id.
+- `delta` (`assistant.delta`, `tool.progress`), `content`
+  (`assistant.completed`), `text` / `already_streamed?` (`assistant.commentary`;
+  **Commentary**), `tool_name` / `preview` / `args` (`tool.*`; no tool-call
+  id).
+- Terminal flags `completed?` / `partial?` / `interrupted?` (nilable),
+  `turn_exit_reason`, `pending_steer`.
+- `user_message` (`run.started`) → `SessionChatMessage`; `messages`
+  (`run.*`) → `Array<TranscriptMessage>` (the `/messages` row shape without
+  ids, so `#id` is `nil`); `usage` → `SessionChatUsage`; `runtime` →
+  `RunRuntime`; `error` (`error` event's `message`).
+- `prompt` on `approval.request`: a **normalized `RunPrompt`**, exactly as
+  `ChatApprovalRequest#prompt` (`prompt_id` ← `request_id`, `kind` ←
+  `"approval"`), `nil` on every other event.
+- `done`, `message.started`, `run.queued`'s `status` / `delivery_id`, and
+  the approval's duplicate `timestamp` get no special readers (`#to_h`).
+
+**Stream rules.**
+
+- **Aggregation** builds a `SessionChatCompletion` in the sync shape:
+  `status` from the terminal event (`run.completed` → `"completed"`,
+  `run.failed` → `"failed"`, `run.cancelled` → `"cancelled"`; the stream never
+  reports `incomplete`, since the server folds a partial turn into `failed`,
+  and YARD says so); `message.content` from **`assistant.completed.content`**,
+  not the joined deltas (which can carry leading whitespace the final content
+  has trimmed); `usage` / `runtime` from the `run.*` event; `session_id` and
+  `run_id` from the envelope. A stream cut short before any `run.*` (and not
+  ended by an `error`) yields `nil`, like `RunEvent.terminal`.
+- **The `error` event** (it replaces `assistant.completed` and `run.*`, and
+  has only `message`, no `code`):
+  - `message == "permission_denied"` (a session with a non-API source) raises
+    **`ConflictError`** when the frame arrives, mirroring the sync route's
+    `409` (see Errors).
+  - Any other `error` (the turn raised) is yielded and **never raised**; the
+    aggregate is `status: "failed"` with `#error` set to the message. The
+    trailing `done` still arrives and is yielded.
+- **Approvals, stop, polling go through `client.runs`**; there are no
+  session-side controls. YARD on `stream_chat` gives the recipe: answer with
+  `client.runs.respond_approval(event.run_id, event.prompt, choice:)` from
+  inside the block (relying on streams having their own connection); stop
+  with `client.runs.stop(event.run_id)`; after a drop, poll
+  `client.runs.get(run_id)` or read `sessions.transcript`, because the stream
+  is **not resumable** (`runs.stream_events` on its `run_id` is a `404`).
+  Clarify prompts never reach this stream. YARD on sync `chat` warns that it
+  has **no approval hook**: a gated command parks until the approval timeout
+  and fails closed.
+
+**Testing.** Integration (cheap prompts, see the cost discipline): a sync
+turn; a streamed text turn; a streamed "run 'date'" tool turn; a streamed
+**deny** from inside the block via `runs.respond_approval`. Unit-only: the
+`permission_denied` refusal, a non-refusal `error` event, the cut-short
+`nil` result, and the approve path. `runs.stop` on a session-chat `run_id`
+is untested (see Known limitations).
 
 ### `client.models` / `client.capabilities` — discovery (`/v1`)
 
@@ -1366,5 +1514,10 @@ findings now live in the resource sections above and in
   (desktop-picker plumbing; see `client.sessions`) has no method. Callers who
   need it can still reach it through `create`'s `**extra`
   (`require_model_lock`, `model_options`) or session chat's per-turn fields.
+- **Session-chat turn control is partly unverified.** `runs.stop` on a
+  session-chat stream's `run_id` should apply (source-derived) but is not
+  probed or tested, and whether dropping the stream stops the turn is
+  unknown. The stream can't be resumed; callers poll `runs.get` or read the
+  transcript instead.
 - Field mappings remain **best-effort pre-1.0**; `#to_h` / `#[]` and `**extra`
   are the escape hatches as the API surface firms up.
