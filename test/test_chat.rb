@@ -508,6 +508,23 @@ describe "Resources::Chat#stream_create idempotency" do
     assert_equal("admission_conflict", error.code)
   end
 
+  it "carries the stream's response headers onto the ConflictError" do
+    transport = ::HermesAgent::Tests::FakeTransport.new(
+      {}, [role_chunk, conflict_chunk, "data: [DONE]\n\n"], {"x-hermes-session-id" => "sid-9"}
+    )
+    error = assert_raises(::HermesAgent::Client::ConflictError) do
+      ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    end
+    assert_equal("sid-9", error.headers["x-hermes-session-id"])
+  end
+
+  it "does not raise on an in-band failure chunk of another error type" do
+    agent_error_chunk = conflict_chunk.sub("admission_conflict", "boom").sub("AuthorityRefusal", "agent_error")
+    transport = ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, agent_error_chunk, "data: [DONE]\n\n"])
+    completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(messages: messages).result
+    assert_equal("error", completion.choices.first.finish_reason)
+  end
+
   it "does not raise on a normal final chunk" do
     transport = ::HermesAgent::Tests::FakeTransport.new({}, [role_chunk, stop_chunk, "data: [DONE]\n\n"])
     completion = ::HermesAgent::Client::Resources::Chat.new(transport).stream_create(

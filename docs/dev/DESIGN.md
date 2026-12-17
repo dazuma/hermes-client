@@ -162,8 +162,11 @@ means for the client:
   chunk (mid-stream, after the role chunk), with `#status == 200`, `#code ==
   "admission_conflict"` (filled from the message, the server's convention), and
   `#body` the chunk as JSON. The check is a private chunk builder in
-  `Resources::Chat`; `Stream` stays generic. Other in-band failure chunks are
-  not covered by this rule.
+  `Resources::Chat`; `Stream` stays generic. The rule keys on the type, and
+  the server reports any `AuthorityRefusal` raised by the agent task the same
+  way, so a rare non-key refusal (e.g. `storage_unavailable`) also raises
+  `ConflictError` with that reason as `#code`. Other in-band failure chunks
+  (another `error.type`, e.g. `agent_error`) are not covered by this rule.
 - **`APIError#error` parsing must not assume JSON.** Parse defensively and fall
   back to `#body` for the bare-text router errors, and accept **either** a nested
   `error.message` **or** a flat string `error` (jobs). This lives in
@@ -523,8 +526,8 @@ client.responses.conversation(previous_response_id: id) # resume an id-tracked t
   response headers); `responses.get` returns no session header, so both are
   `nil` there.
 - `idempotency_key:` (optional, both methods) replays the identical stored
-  response (same `id`); conflicts raise `ConflictError` before any event (see
-  Client construction → `idempotency_key:`).
+  response (same `id`); conflicts raise `ConflictError` (on `stream_create`,
+  before any event; see Client construction → `idempotency_key:`).
 - The `Conversation` verbs take the same `model:` / `provider:` /
   `model_options:` / `session_key:` / `idempotency_key:` and forward them to
   the resource.
