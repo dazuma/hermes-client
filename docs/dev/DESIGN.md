@@ -175,7 +175,24 @@ means for the client:
   the server reports any `AuthorityRefusal` raised by the agent task the same
   way, so a rare non-key refusal (e.g. `storage_unavailable`) also raises
   `ConflictError` with that reason as `#code`. Other in-band failure chunks
-  (another `error.type`, e.g. `agent_error`) are not covered by this rule.
+  (another `error.type`, e.g. `agent_error`) are not covered by this rule; see
+  the next bullet.
+- **In-band turn failures are surfaced through readers, never raised.** A
+  partial or failed turn often still has usable text (e.g. the agent's wrap-up
+  after it runs out of its iteration budget), so the client returns it, as
+  Responses (`status: "failed"`, `Response#error`) and Runs (`run.failed`)
+  already do. Chat reports it on the completion: `ChatCompletion#hermes` (a
+  `ChatOutcome`, present only when the turn did not complete cleanly), the
+  streamed `ChatCompletion#error` (a `ChatStreamError`), and the choice's
+  `finish_reason`. Only two such failures raise: the streaming
+  `AuthorityRefusal` above, and the non-streaming hard fail below.
+- **A chat turn that produced no text is a `502`:** non-streaming `chat.create`
+  answers a failed or cut-short turn with no text as `502` with `error.code ==
+  "agent_incomplete"` and the outcome flags in `error.hermes`. It raises
+  `ServerError` (`#code == "agent_incomplete"`, flags in
+  `#error["hermes"]`) and is **not retried** (see Retries). A partial turn
+  that has text is a `200` with `#hermes` set instead. Streams never get the
+  `502`: their failure arrives on the final chunk.
 - **`APIError#error` parsing must not assume JSON.** Parse defensively and fall
   back to `#body` for the bare-text router errors, and accept **either** a nested
   `error.message` **or** a flat string `error` (jobs). This lives in
@@ -286,8 +303,15 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
     position from `RunEvent#seq` (see the runs resource section for resume).
 - **Aggregation** — the injected aggregator builds the final return object:
   - **Chat** sends no final aggregate object, so **`ChatCompletion.from_chunks`**
-    reconstructs one from the deltas (and ignores every non-chunk event). See
-    the single-choice note in the chat resource section.
+    reconstructs one from the deltas (and ignores every non-chunk event): the
+    content deltas become the message `content`; the reasoning deltas
+    (`ChatCompletionChunk#reasoning_delta`) are concatenated with no separator
+    into `reasoning_content` (key omitted when there are none); and the last
+    chunk-level `hermes` and `error` objects are copied onto the top level of
+    the payload (keys omitted when absent), so `#hermes`, `#error`, and `#to_h`
+    carry them. A mid-stream crash ends with a bare `finish_reason: "error"`
+    chunk, so the result has that finish reason with `#hermes` and `#error`
+    both `nil`. See the single-choice note in the chat resource section.
   - **Responses** emits the full final object on the terminal `response.completed`,
     so **`Response.from_events`** takes it straight from that event — no delta
     reconstruction, and there is no `[DONE]` sentinel to watch for. A
@@ -302,9 +326,11 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
   - `#output` may be an **Array** of content parts (streaming) or a **raw JSON
     String** (non-streaming POST/GET); the reader passes the raw value through and
     `#output_text` normalizes to the string.
-  - `#id`/`#status` are populated only for items seen via **per-item streaming
-    events**; they are `nil` for items read off a final `Response#output` (the
-    server omits them there).
+  - `#id`/`#status` are **optional everywhere**, so both readers are nilable.
+    They are present on per-item streaming events and on the tool items of a
+    non-streaming POST/GET body, but absent from a streamed turn's final
+    `output` (and its `GET`); a `message` item gets an `id` only when the
+    response was created with an `Idempotency-Key`.
 
 ## Client construction and configuration
 
@@ -526,6 +552,27 @@ client.chat.stream_create(messages:, model:, provider:, model_options:,
   `ChatUsage`. Streaming has no final aggregate, so `ChatCompletion.from_chunks`
   reconstructs one from the `ChatCompletionChunk` deltas (see Event wrapping).
   Wire shapes: [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions.
+- **Partial and failed turns** are returned, not raised (see Errors), and read
+  through two entities. `ChatCompletion#hermes` → **`ChatOutcome`**, wrapping
+  the top-level `hermes` object present only when the turn did not complete
+  cleanly (`nil` on a clean turn): `completed?` / `partial?` / `failed?`
+  (strict booleans; the keys are always present with the object), `error`
+  (may be empty), and `error_code` (`agent_error` / `output_truncated` /
+  `iteration_budget_exhausted`). It is the source of truth in both modes.
+  `ChatCompletion#error` → **`ChatStreamError`** (`message`, `type`: the
+  exception class name or `agent_error`), which only a streamed (assembled)
+  completion ever has; a non-streaming completion's error text is in
+  `hermes.error`. `ChatCompletionChunk` has the same `#hermes` / `#error`
+  readers for the final chunk. `ChatChoice#finish_reason` is `stop`, `length`
+  (truncated or budget exhausted), `error`, or `cancelled`. The `X-Hermes-*`
+  outcome headers get no readers: they duplicate `hermes` and are set only on
+  non-streaming responses.
+- **Reasoning:** `ChatMessage#reasoning_content` (non-streaming: the turn's
+  reasoning parts joined with `"\n\n"`; key omitted when there is none) and
+  `ChatCompletionChunk#reasoning_delta` (the first choice's
+  `delta.reasoning_content`, parallel to `#delta`). Reasoning chunks are
+  ordinary unnamed chunks, so no new stream routing is needed;
+  `from_chunks` assembles them, without the `"\n\n"` separators.
 
 ### `client.responses` — Responses API (`/v1/responses`, server-side state)
 
@@ -589,13 +636,28 @@ client.responses.conversation(previous_response_id: id) # resume an id-tracked t
   `model_options:` / `session_key:` / `idempotency_key:` and forward them to
   the resource.
 - **Entities:** `Response` / `ResponseOutputItem` / `ResponseContent` /
-  `ResponseUsage` (`ResponseDeletion` for `delete`). `Response#output` is a
-  heterogeneous array (a `message` item, optionally preceded by `function_call` /
-  `function_call_output` items for tool turns); `#output_text` aggregates only the
-  `message` items' text. `ResponseOutputItem` tolerates the streaming-vs-fetched
-  representation drift (see Event wrapping). The assembled `Response` from a stream
-  comes straight from the terminal `response.completed` via `Response.from_events`.
-  Wire shapes, the `store`/`truncation`/`conversation_history` request fields, the
+  `ResponseUsage` / `ResponseError` (`ResponseDeletion` for `delete`).
+  `Response#output` is a heterogeneous array (a `message` item, optionally
+  preceded by `function_call` / `function_call_output` items for tool turns and
+  by `reasoning` items). `ResponseOutputItem` tolerates the
+  streaming-vs-fetched representation drift (see Event wrapping). The
+  assembled `Response` from a stream comes straight from the terminal
+  `response.completed` via `Response.from_events`.
+- **Reasoning and commentary:** a `reasoning` item (`rs_…`, one per thinking
+  burst, also in non-streaming output) exposes `#summary` (`ResponseContent`
+  parts) and `#summary_text` (their concatenated `summary_text`); there is no
+  `Response#reasoning_text`. A streamed turn may carry mid-turn commentary as a
+  `message` item with `#phase == "commentary"` (no predicate).
+  `Response#output_text` joins only `message` items whose `phase` is not
+  `"commentary"`, as the server does for its final answer; reasoning is
+  excluded since it is not a `message`. `ResponseStreamEvent#summary_index`
+  and `#part` (a `ResponseContent`) serve the `response.reasoning_summary_*`
+  events, whose `delta` / `text` use the existing readers.
+- **Failures:** a failed response has `Response#error` → **`ResponseError`**
+  (`code`, e.g. `agent_error`, and `message`; `nil` unless `status` is
+  `failed`). `#status` is `completed`, `failed`, `incomplete`, `cancelled`, or
+  `in_progress` on a `GET` during a streaming turn. None of these raise.
+- Wire shapes, the `store`/`truncation`/`conversation_history` request fields, the
   ~100-response storage cap, and the delete/404 behavior:
   [`hermes-api-server.md`](hermes-api-server.md) → Responses API.
 
