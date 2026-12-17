@@ -21,6 +21,8 @@ not exercised live.
   **session-authority** path now handles every `/v1/runs` call, chat/Responses
   idempotency is durable, and the approval protocol changed. Anything carried
   over from the old reference has been re-checked.
+- The **sessions, session chat, skills, toolsets and model options** sections
+  were captured on **2026-12-17**, also against v0.23.6.
 - **Prior-context fields are verified by token accounting**, not content recall:
   the gateway's persistent memory leaks facts across runs regardless of chaining,
   so "did it remember X?" is unreliable; a loaded context instead shows up as a
@@ -137,6 +139,12 @@ gateway_draining`, `config_backend_unavailable`, `storage_unavailable`,
 a non-streaming chat turn fails hard (see Chat Completions › Partial and failed
 turns).
 
+The **`/api/sessions*`** handlers use this nested envelope too (not the flat
+Jobs shape), with a non-null, specific `code` (`session_not_found`,
+`session_exists`, `invalid_title`, …; full table in Sessions › Errors). So do
+`/v1/skills`, `/v1/toolsets` and `/api/model/options`, whose one error is a
+`500` (Model options' `500` is typed `invalid_request_error`, a server quirk).
+
 **`Retry-After` values** (source-derived, `gateway/platforms/api_server*.py`).
 Every one of these refuses the request **before admitting it**:
 
@@ -182,7 +190,7 @@ Parse defensively and fall back to the raw body for these.
 
 ### Streaming transport (SSE framing)
 
-All streaming is Server-Sent Events, but the three streaming endpoints frame
+All streaming is Server-Sent Events, but the four streaming endpoints frame
 events **differently**, so the client's stream parser must branch by endpoint:
 
 | Endpoint | SSE `event:` line? | Type carried in | Other lines | Terminator |
@@ -190,6 +198,7 @@ events **differently**, so the client's stream parser must branch by endpoint:
 | Chat completions | No, except named Hermes frames (`hermes.tool.progress`, `approval.request`; source-derived: `hermes.status`) | n/a — frames are `chat.completion.chunk` objects | `: keepalive` comments (source-derived) | literal `data: [DONE]` |
 | Responses | **Yes** — `event: <type>` on every frame (new in v0.23) | also a `type` field in each `data:` payload (+ 0-based `sequence_number`) | `: keepalive` comments (source-derived) | none — stream ends after the terminal event |
 | Runs events | No | an `"event"` string field in each `data:` payload | **`id: <seq>`** on every frame; `: open` first, `: stream closed` last, `: keepalive` | none — stream ends after the terminal frame |
+| Session chat | **Yes** — `event: <name>` on every frame | the `event:` line only (not repeated in the payload, except on `approval.request`) | 1-based `seq` and `ts` in every payload, **no `id:` lines**; `: keepalive` (source-derived) | **`event: done`** frame, always last |
 
 Per-endpoint event catalogs are in each endpoint's section below.
 
@@ -265,6 +274,11 @@ substantially in v0.23: it is now **durable** and honored on **runs** too.
 
 **Jobs:** every `/api/jobs` mutation ignores the header (source-derived).
 
+**Session chat** (`POST /api/sessions/{id}/chat[/stream]`): **ignores the
+header.** The same key and body sent twice ran two model turns. Neither handler
+reads it; the admission id is a random UUID (sync) or the stream's `run_id`
+(source-derived). The session CRUD routes ignore it too (source-derived).
+
 ### Session & memory headers
 
 Two optional request headers, advertised in `/v1/capabilities`
@@ -293,12 +307,20 @@ Request/response behavior:
 - **`POST /v1/runs`**: an `X-Hermes-Session-Key` selects that conversation's
   session when no `session_id` is given, and is echoed on the response
   (source-derived).
+- **`POST /api/sessions/{id}/chat[/stream]`**: the path id is the session, so
+  `X-Hermes-Session-Id` is ignored (source-derived). `X-Hermes-Session-Key` is
+  validated and echoed, and passed to the agent for memory scope, but does
+  **not** select or bind a session (echo verified; the rest source-derived).
 - **Chat and Responses** return the headers on the response (including SSE):
   `X-Hermes-Session-Id` is **always present** (server-generated when none was
   sent; a UUID or `response-<hex>` on Responses); `X-Hermes-Session-Key` comes
   back **only when one was sent**. Header-name casing varies (`X-Hermes-Session-ID`
   on SSE responses), so match case-insensitively.
 - **`GET /v1/responses/{id}`** returns **neither**.
+
+The id in `X-Hermes-Session-Id`, a run's `session_id`, and a Responses chain's
+session are all rows of one sessions table, the same rows `/api/sessions*`
+manages. See Sessions › Sessions and the other surfaces.
 
 ### Security & CORS headers
 
@@ -312,7 +334,8 @@ Request/response behavior:
   explicitly allowlisted (`API_SERVER_CORS_ORIGINS`). Source-derived details:
   allowed request headers are `Authorization, Content-Type, Idempotency-Key,
   X-Hermes-Session-Id` (**not** `X-Hermes-Session-Key`); allowed methods `GET,
-  POST, DELETE, OPTIONS` (no `PATCH`); preflight `Access-Control-Max-Age: 600`;
+  POST, DELETE, OPTIONS` (no `PATCH`, so a browser can't preflight
+  `PATCH /api/sessions/{id}`); preflight `Access-Control-Max-Age: 600`;
   a disallowed `Origin` gets `403` on any request.
 
 ---
@@ -425,8 +448,177 @@ Notes:
   notwithstanding, `/api/jobs` works with the API key (see Jobs API).
 - `POST /v1/runs/{run_id}/clarify` exists but is **not** advertised.
 - `GET /v1/health` is an undocumented alias of `/health`.
-- New, **not yet captured** in this reference: the `/api/sessions*` resources,
-  `/v1/skills`, `/v1/toolsets`, `/api/model/options`, and `/v1/room-members/*`.
+- `endpoints.toolsets` has **no matching `features.*` flag**; every other new
+  group has one (`skills_api`, `model_options`, `session_*`). All these flags
+  are static `true` (source-derived).
+- `/v1/room-members/*` and `/api/cron/fire` exist but are **not** advertised,
+  and are not client surface (see Behavior notes).
+
+### Skills, toolsets & model options — `GET /v1/skills`, `GET /v1/toolsets`, `GET /api/model/options`
+
+Three read-only inventories, all cheap (no LLM call). Common to all three:
+
+- **GET only**; any other method gets the bare-text `405: Method Not Allowed`.
+- Bearer auth required; a bad or missing key gets the usual `401
+  gateway_auth_failed` envelope.
+- **Never paginated**, and **unknown query parameters are ignored**
+  (`/v1/skills?category=apple&limit=1` still returned all 58 skills). None of
+  them accepts filter, paging or sort parameters (source-derived).
+- Mirrored under `/p/<profile>/` like every route (source-derived).
+
+| Endpoint | Feature flag | `endpoints` key |
+|----------|--------------|-----------------|
+| `GET /v1/skills` | `skills_api` | `skills` |
+| `GET /v1/toolsets` | **none** | `toolsets` |
+| `GET /api/model/options` | `model_options` | `model_options` |
+
+#### `GET /v1/skills`
+
+No parameters.
+
+```json
+{
+  "object": "list",
+  "data": [
+    { "name": "apple-notes", "description": "Manage Apple Notes via memo CLI: create, search, edit.", "category": "apple" },
+    { "name": "claude-code", "description": "Delegate coding to Claude Code CLI (features, PRs).", "category": "autonomous-ai-agents" }
+  ]
+}
+```
+
+Each entry has **exactly** these three keys (58 entries, ~7.5 KB on `hermes-test`):
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `name` | string | The name `skill_view` accepts: the frontmatter `name`, else the directory name, capped at 64 chars. For a same-tier duplicate it is the relative path instead (source-derived). |
+| `description` | string | Frontmatter `description`, else the first non-heading body line, else `""`. Truncated to 1024 chars with a `...` suffix. Never `null` (source-derived). |
+| `category` | string\|null | Key always present. The first path segment under the skills dir (`skills/<category>/<skill>/SKILL.md`), or `null` for a skill directly under the skills dir (source-derived; every live entry had a string). |
+
+Sorted by `(category or "", name)`. **Disabled skills are omitted**, as are
+skills hidden by platform/environment frontmatter gates and shadowed
+duplicates. The result is cached in-process for up to 30 s (source-derived).
+
+Error: `500 {"error": {"message": "Failed to enumerate skills", "type":
+"server_error", "param": null, "code": null}}` (source-derived).
+
+#### `GET /v1/toolsets`
+
+No parameters.
+
+```json
+{
+  "object": "list",
+  "platform": "api_server",
+  "data": [
+    { "name": "web", "label": "🔍 Web Search & Scraping", "description": "web_search, web_extract",
+      "enabled": true, "configured": true, "tools": ["web_extract", "web_search"] },
+    { "name": "stt", "label": "🎙️ Speech-to-Text",
+      "description": "voice transcription (gateway voice messages + voice mode)",
+      "enabled": false, "configured": true, "tools": [] }
+  ]
+}
+```
+
+All six entry keys are present on every entry (27 entries, ~8.9 KB on
+`hermes-test`). `platform` is hard-coded `"api_server"`.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `name` | string | The stable toolset key (`web`, `terminal`, `skills`, …). |
+| `label` | string | Display text with a **leading emoji**, sometimes a double space. |
+| `description` | string | Short human text, often a tool list. |
+| `enabled` | boolean | On for the **api_server platform** (`platform_toolsets.api_server`, else the platform default) (source-derived). |
+| `configured` | boolean | The toolset's required credentials are present (source-derived). **Independent of `enabled`**: a toolset can be enabled but unconfigured. |
+| `tools` | array of string | Sorted, deduplicated tool names. **May be `[]`** (`stt`, `context_engine`). |
+
+Order: the built-in toolsets in a fixed order, then plugin toolsets. MCP-server
+toolsets are **not** listed. Config is re-read on every call (source-derived).
+
+Error: `500` "Failed to enumerate toolsets", same envelope as skills
+(source-derived).
+
+#### `GET /api/model/options`
+
+The model-picker inventory the dashboard and TUI use: every provider the gateway
+can route to, with its models, auth state and per-model capability hints. Note
+the `/api` prefix. Its docstring says it exists "so external clients can sync to
+the configured provider catalog instead of scraping /v1/models"
+(source-derived).
+
+**Query parameters.** Both use the gateway's bool coercion: case-insensitive
+`1/true/yes/on` and `0/false/no/off`; **any other value silently means the
+default** (no `400`).
+
+| Param | Default | Effect |
+|-------|---------|--------|
+| `include_unconfigured` | **`true`** | Adds an empty "setup skeleton" row (`source: "canonical"`, `models: []`, `authenticated: false`) for every known provider that isn't configured. On `hermes-test`: 51 rows with it (49 skeletons, ~20 KB), 2 rows without it (~3 KB). |
+| `refresh` | `false` | `false` reads caches (provider catalogs from disk, pricing in-process) and warms stale entries in the background, so **a second call can return more** (`usage` appeared only on the second call). `true` probes custom endpoints and fetches pricing live: slower (~470 ms vs ~95 ms) but no LLM call (mechanics source-derived). |
+
+**Response.** Note: no `object` key, unlike the `/v1` lists.
+
+```json
+{ "providers": [ … ], "model": "claude-sonnet-5-5", "provider": "anthropic" }
+```
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `providers` | array | Provider rows: known providers in a fixed canonical order, then custom/user rows last. |
+| `model` | string | The profile's configured default model, or `""` if unset (source-derived). **Not** the `/v1/models` id. |
+| `provider` | string | The configured provider id, or `""` (source-derived). For a custom provider this is the canonical `custom:<key>` spelling, which may differ from the row's `slug`; match it through the row's `aliases` (source-derived). |
+
+**Provider row.** Ten keys are **always present** (every row in every probe);
+the rest depend on the kind of row.
+
+| Field | Type | Presence | Notes |
+|-------|------|----------|-------|
+| `slug` | string | always | Provider id (`anthropic`, `openrouter`, `custom:my-endpoint`). The value a request's `provider` field takes. |
+| `name` | string | always | Display name. |
+| `is_current` | boolean | always | The configured provider. |
+| `is_user_defined` | boolean | always | `true` for user-configured custom endpoints. |
+| `models` | array of string | always | Model ids offered by this provider; `[]` for skeletons. |
+| `total_models` | integer | always | Count before any cap (source-derived). |
+| `source` | string | always | Seen: `canonical` (skeleton), `hermes` (built-in catalog), `user-config` (custom endpoint). Source-derived also: `model-config`, `configured-current` (current provider lost its credentials), `local-runtime` (slug `llamacpp`), `virtual` (Mixture-of-Agents `moa`). **Open-ended.** |
+| `authenticated` | boolean | always | `false` for skeletons and `configured-current`. |
+| `capabilities` | object | always | `{<model_id>: {fast: bool, reasoning: bool}}`, one entry per id in `models`; `{}` when none. Optional extra per-model keys (source-derived): `ultrafast`, `daybreak`, `can_disable_reasoning`. `reasoning` defaults to `true` when the catalog is silent. |
+| `featured_models` | array of string | always | A shortlist for multi-lab aggregators; `[]` everywhere live. |
+| `auth_type` | string | skeleton, `configured-current`, `local-runtime`, `virtual` | `api_key`, `oauth_device_code`, `oauth_external`, `vertex`, `aws_sdk`, `local`, `virtual`, …. |
+| `key_env` | string | skeleton, `configured-current` | Env var to set, or `""` for non-key auth. |
+| `warning` | string\|null | skeleton, `configured-current`, `virtual`, some `nous` | Human hint, e.g. `"paste FIREWORKS_API_KEY to activate"`. |
+| `api_url` | string | user endpoint | The endpoint's base URL. **Exposes internal network addresses** to any key holder. |
+| `native_catalog_empty` | boolean | user endpoint | The endpoint's `/models` came back empty (source-derived). |
+| `aliases` | array of string | user-defined | Every accepted spelling of the provider id, sorted. |
+| `usage` | object | optional | Cached subscription usage: `{windows: [{label, used_percent, resets_at, scope}]}`, or `{accounts: [{id, label, windows, state, resets_at}]}` for pools (shape source-derived). |
+| `limit` | object | optional | Rate-limited credential pool: `{scope: "account", resets_at}` or `{scope: "models", models: {<id>: <ISO-8601>}}` (source-derived). |
+| `pricing` | object | optional | `{<model_id>: {input, output, cache, free, …}}`, per-Mtok strings (source-derived). |
+| `plan_usage`, `free_tier`, `pricing_pending`, `unavailable_models`, `usage_multipliers`, … | various | `nous` row only | Nous Portal plan details (source-derived; not seen live). |
+
+```json
+{
+  "slug": "anthropic", "name": "Anthropic", "is_current": true, "is_user_defined": false,
+  "models": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "…"], "total_models": 17,
+  "source": "hermes", "authenticated": true,
+  "capabilities": { "claude-sonnet-5-5": { "fast": false, "reasoning": true }, "…": {} },
+  "featured_models": [],
+  "usage": { "windows": [ { "label": "Current week", "used_percent": 0.0,
+                            "resets_at": "2026-12-24T17:00:00+00:00", "scope": "account" } ] }
+}
+```
+
+Error: `500 {"error": {"message": "Failed to list model options.", "type":
+"invalid_request_error", "param": null, "code": "model_options_failed"}}`
+(source-derived). The `type` is wrong for a `500`; key on status or `code`.
+
+**Model options vs. `GET /v1/models`.** They share **no ids**. `/v1/models`
+lists the **agent** (its id is the profile name) plus any `model_routes`
+aliases. Model options lists the **upstream** providers and their real model
+ids, and never shows the profile name. The only link is that options'
+top-level `model`/`provider` is the default the `/v1/models` primary id stands
+for. Use `/v1/models` for OpenAI-compatible discovery and to pick a route
+alias; use model options to build a picker. A picked entry maps onto a chat,
+Responses or runs request as `provider: <row.slug>, model: <row.models[i]>`,
+with `capabilities[model].fast` / `.reasoning` gating `model_options.fast` /
+`.reasoning` (source-derived; an explicit `provider` is always honored, while a
+bare `model` on the OpenAI-compatible endpoints needs `direct_model_requests`).
 
 ### Health — `GET /health`, `GET /health/detailed`
 
@@ -760,6 +952,9 @@ Endpoints:
 `run_id` is `run_` + 32 lowercase hex chars (no dashes), e.g.
 `run_4cf204c0a92e4ca0b4b7c1ad8c24e119`. Unknown/evicted id on any of these →
 `404 run_not_found` (checked before the body).
+
+A session-chat stream's `run_id` is also a run here: poll and approval work,
+but `/events` is `404` (see Session chat).
 
 #### Create request (POST `/v1/runs`)
 
@@ -1202,6 +1397,554 @@ interpreted in the server's local zone even when `timezone` is set (observed).
 - **The scheduler is asynchronous:** it picks up due jobs on a later tick, not
   instantly. It also fires overdue jobs on startup (carried over, not re-verified).
 
+### Sessions — `/api/sessions*`
+
+CRUD over the gateway's **sessions**: the rows that hold a conversation
+transcript in `state.db`. Note the `/api` prefix. The same rows underlie chat's
+`X-Hermes-Session-Id`, a run's `session_id` and a Responses chain (see Sessions
+and the other surfaces, below). Session chat has its own section after this one.
+
+Feature flags: `session_resources`, `session_fork`, `session_model_lock`
+(chat: `session_chat`, `session_chat_streaming`). All static `true`.
+
+Endpoints:
+
+- **GET `/api/sessions`** — list.
+- **POST `/api/sessions`** — create; `201`.
+- **GET `/api/sessions/{id}`** — fetch.
+- **PATCH `/api/sessions/{id}`** — update sidebar metadata and end a session.
+- **DELETE `/api/sessions/{id}`** — hard delete.
+- **GET `/api/sessions/{id}/messages`** — the transcript.
+- **POST `/api/sessions/{id}/fork`** — branch a copy; `201`.
+- **POST `/api/sessions/{id}/model`** — model lock (desktop-picker plumbing).
+
+None of the CRUD handlers goes through run admission, so the drain and
+concurrency `503`/`429` refusals don't apply to them (source-derived).
+
+#### Session object
+
+Single-session responses (get, create, PATCH, fork) wrap it:
+
+```json
+{
+  "object": "hermes.session",
+  "session": {
+    "id": "wf-research-a", "source": "api_server", "user_id": "api",
+    "model": "claude-sonnet-5-5", "title": "wf-research-a",
+    "started_at": 1797529935.3550851, "ended_at": null, "end_reason": null,
+    "message_count": 5, "tool_call_count": 1, "api_call_count": 2,
+    "input_tokens": 6, "output_tokens": 55, "cache_read_tokens": 28326,
+    "cache_write_tokens": 2856, "reasoning_tokens": 0,
+    "estimated_cost_usd": 0.0105346, "actual_cost_usd": null,
+    "parent_session_id": null, "pinned": false, "archived": false, "hidden": false,
+    "has_system_prompt": true, "has_model_config": true, "is_internal_child": false
+  }
+}
+```
+
+The projection is a fixed whitelist (source-derived).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | string | Client-chosen, or minted `api_<unix seconds>_<8 hex>`. Ids from other surfaces look different (see below). |
+| `source` | string | `api_server` for every API-made session. Others seen in the list: `cron`, `local`, `cli`. |
+| `user_id` | string\|null | `null` on a fresh create; `"api"` after a turn. |
+| `model` | string\|null | `null` until set by create, a turn, or a model lock. |
+| `title` | string\|null | **Unique** across live sessions. |
+| `started_at` / `ended_at` | float\|null | Epoch seconds. |
+| `end_reason` | string\|null | `"branched"` after a fork; any string via PATCH. |
+| `message_count` | int | Counts the `session_meta` row too. |
+| `tool_call_count`, `api_call_count` | int | |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens` | int | |
+| `estimated_cost_usd` / `actual_cost_usd` | float\|null | |
+| `parent_session_id` | string\|null | Fork (or compression/delegate) parent. Becomes `null` when the parent is deleted. |
+| `pinned`, `archived`, `hidden` | boolean | Desktop-sidebar flags. |
+| `has_system_prompt`, `has_model_config` | boolean | Presence only: the system prompt and model config are never exposed. `has_model_config` turns `true` after the first turn. |
+| `is_internal_child` | boolean | `true` for delegate (subagent) children; `false` for forks (source-derived). |
+| `last_active` | float | **List rows only.** |
+| `preview` | string | **List rows only.** The first user turn, truncated to ~60 chars with `...`; `""` when none. |
+| `_lineage_root_id` | string | List rows only, for a compression root shown as its tip (source-derived; not seen live). |
+
+Never returned: `unread` (writable by PATCH but write-only), the system
+prompt, the model config.
+
+#### List (GET `/api/sessions`)
+
+```json
+{ "object": "list", "data": [ { "…session, plus last_active and preview…": "" } ],
+  "limit": 2, "offset": 0, "has_more": true }
+```
+
+| Param | Behavior |
+|-------|----------|
+| `limit` | Default **50**, clamped to **200**. A bad value silently becomes the default. `limit=0` gives an empty page with `has_more: true`. |
+| `offset` | Default 0. A bad value silently becomes 0. |
+| `source` | Exact source filter. An unknown source gives an empty list. |
+| `include_children` | Bool-ish, default false. When true, also lists delegate children and compression continuations (source-derived). **Forks are listed either way.** |
+| `title` | **Exact** (trimmed) title match. Exists for `hermes peer dm`. |
+| `include_hidden` | Honored **only with `title`**. |
+
+- Ordered by last activity, newest first.
+- **No total count.** Hidden rows are excluded, and **archived rows can't be
+  listed at all** (not even with `title` + `include_hidden`).
+- **Pinned rows break the paging.** Every pinned session is appended to
+  **every** page after the window, so a page can exceed `limit` and repeats the
+  same pinned rows. `has_more` is computed as "non-pinned rows returned ≥
+  `limit`", so it is a **false negative** when a pinned row falls inside the
+  window. Observed with one pinned row at index 3 and `limit=1`: offsets 2 and 4
+  gave `has_more: true`, offset 3 gave `[<pinned>]` and `has_more: false`. A
+  pager must dedupe by `id` and can't trust `has_more: false` alone.
+
+#### Create (POST `/api/sessions`)
+
+The body must be a JSON object (else `400`, `code: null`). Unknown keys are
+ignored (source-derived).
+
+| Field | Behavior |
+|-------|----------|
+| `id` (alias `session_id`) | Optional; minted when absent. `\r`, `\n`, NUL or a path-unsafe value (`../x`) → `400 invalid_session_id`; over **256** chars → `400 invalid_session_id` "Session ID too long". |
+| `title` | Optional. A title held by a live session → **`400 invalid_title`** ("Title 'X' is already in use by session Y"), and nothing is created. |
+| `system_prompt` | Optional string, persisted for later turns; non-string → `400 invalid_system_prompt`. |
+| `source` | Optional; normalized to one of `api_server, hermes_browser, cli, telegram, discord, slack, desktop, dashboard`; **anything else silently becomes `api_server`**. A non-API source makes the session refuse API turns (see Session chat). |
+| `model` (alias `model_id`), `provider` (alias `provider_id`) | Optional. `provider::model` is split. The `/v1/models` id is dropped. Any model or provider writes an unconfirmed model lock. |
+| `require_model_lock` | Bool-ish. Confirms the lock; without a model → `400 missing_model`; unroutable → `409 model_lock_unavailable` (source-derived; the same check was verified on `/model`). |
+| `model_options` | Object stored in the lock (source-derived). |
+
+- `201` with the session object (no `last_active`/`preview`), zero counters.
+- **Duplicate id** → `409 session_exists` "Session already exists: <id>".
+- **A deleted id is retired for good**: re-creating it → `409 session_deleted`
+  "Session was deleted; its id cannot be reused: <id>".
+- An empty new session appears in the list with `preview: ""`.
+- The existence check, insert and title write are one transaction
+  (source-derived).
+- **Trap:** a create with `title: "Bot Chat"` and no `id` is diverted to the
+  peer-DM "Bot Chat" path, with different behavior and errors
+  (`400 bot_chat_parameters_unsupported`) (source-derived).
+
+#### Get, update, delete (`/api/sessions/{id}`)
+
+**GET** returns the session object; unknown id → `404 session_not_found`
+"Session not found: <id>". Hidden sessions (and delegate children) are still
+gettable by id.
+
+**PATCH** accepts exactly these keys; any other → `400
+unsupported_session_field` ("Unsupported session fields: model"). Unknown id is
+checked **first** (`404` even with a bad body). `{}` is a no-op `200`. Returns
+the updated session object.
+
+| Field | Behavior |
+|-------|----------|
+| `title` | String, or `null` to clear. Conflict → `400 invalid_title`. |
+| `pinned` | Strict JSON boolean (else `400 invalid_session_field` "'pinned' must be a boolean"). **`pinned: true` clears `hidden`.** |
+| `archived` | Boolean. Archived rows vanish from every listing; `false` restores. |
+| `hidden` | Boolean. Hidden rows leave the default list. |
+| `unread` | Boolean. Accepted but **never returned**. |
+| `end_reason` | A non-empty string ends the session (sets `ended_at`). **First wins**: a later value doesn't change it, `""` doesn't clear it, and nothing un-ends a session. |
+
+Fields are written one at a time, **not in one transaction**: a title conflict
+fails before anything is written, but a later failure could leave earlier
+fields applied (source-derived).
+
+**DELETE** (no body) → `200 {"object": "hermes.session.deleted", "id": "…",
+"deleted": true}`.
+
+- A second DELETE → `404 session_not_found` (not an idempotent `200`).
+- **Hard delete** of the row, its compression lineage and delegate children,
+  its transcript and its routing entries, so a chat platform can't resurrect it
+  (source-derived). The id is then retired (see Create).
+- **Fork children survive**; their `parent_session_id` becomes `null`.
+- A session with a live turn → `409 session_active_turn` (source-derived). A
+  queued or unsettled admission likely surfaces as a bare `500`
+  (unverified).
+
+#### Messages (GET `/api/sessions/{id}/messages`)
+
+A different paging idiom from the list:
+
+```json
+{ "object": "list", "session_id": "wf-research-a", "data": [ { "…message…": "" } ],
+  "pagination": { "limit": 500, "offset": 0, "order": "latest", "returned": 5 } }
+```
+
+| Param | Behavior |
+|-------|----------|
+| `limit` | Max 500. **Absent → 500 and default order `latest`; present → default order `oldest`.** Negative or non-integer → **`400 invalid_pagination`** (strict, unlike the list). |
+| `offset` | Default 0; bad → `400 invalid_pagination`. |
+| `order` | `oldest` \| `latest`; anything else → `400 invalid_pagination` "order must be one of: oldest, latest". |
+| `include_compacted` | Bool-ish; includes compacted-away rows (source-derived; no difference on an uncompressed session). |
+
+Rows in a page are **always chronological**; `order` only picks which end
+`offset` counts from. With messages `[606, 608, 609, 611, 612]`:
+`limit=2&offset=1` → `[608, 609]`; `order=latest&limit=2&offset=1` → `[609,
+611]`; `offset=4` → `[606]`. There is no `has_more` or total: the end is
+`returned < limit`.
+
+The path id is resolved to the conversation's current tip, and a compressed
+conversation's transcript spans its ancestors, so the top-level `session_id`
+and `data[].session_id` can differ from the path id (source-derived; not
+reproduced live). Forks are not followed: a fork holds its own copy. Unknown
+session → `404 session_not_found`.
+
+**Message object.** Every key of the whitelist is present, `null`-filled:
+
+```json
+[
+  { "id": 606, "session_id": "wf-research-a", "role": "user",
+    "content": "Run the shell command date, then reply with just ok.",
+    "tool_call_id": null, "tool_calls": null, "tool_name": null,
+    "timestamp": 1797529951.046559, "token_count": null, "finish_reason": null,
+    "reasoning": null, "reasoning_content": null, "display_kind": "internal_notification" },
+  { "id": 608, "role": "assistant", "content": "", "finish_reason": "tool_calls",
+    "tool_calls": [ { "id": "toolu_015q…", "call_id": "toolu_015q…",
+                      "response_item_id": "fc_toolu_015q…", "type": "function",
+                      "function": { "name": "terminal", "arguments": "{\"command\": \"date\"}" } } ] },
+  { "id": 609, "role": "tool", "tool_call_id": "toolu_015q…", "tool_name": "terminal",
+    "content": "{\"output\": \"Thu Dec 17 09:52:32 PST 2026\", \"exit_code\": 0, \"error\": null}" },
+  { "id": 611, "role": "assistant", "content": "ok", "finish_reason": "stop" },
+  { "id": 612, "role": "session_meta", "content": null }
+]
+```
+
+(Abridged: the later rows carry the same full key set.)
+
+- `id` is an **integer**, increasing across the whole DB, so **not
+  contiguous** within a session.
+- Roles: `user`, `assistant`, `tool`, and **`session_meta`** (`content: null`).
+  Tolerate unknown roles.
+- `tool_calls` items add `call_id` and `response_item_id` to the OpenAI shape.
+  A tool row's `content` is the raw tool-result string.
+- **`display_kind` quirk:** a genuine user turn sent through session chat came
+  back `"internal_notification"`, a value meant for injected background
+  notices. Don't filter user rows on it. Compaction handoff rows have
+  `display_kind: "hidden"` and `content: ""` (source-derived).
+
+#### Fork (POST `/api/sessions/{id}/fork`)
+
+**A JSON object body is required**: no body → `400` "Invalid JSON in request
+body"; `{}` works.
+
+| Field | Behavior |
+|-------|----------|
+| `id` (alias `session_id`) | Optional; minted otherwise. Only `\r\n\0` is rejected (no length or path check, unlike create) (source-derived). Taken → `409 session_exists`. |
+| `title` | Optional. Default `"<source title> #N"` (`"wf-research-a #2"`), or base `"fork"` when the source is untitled. |
+
+Effects: creates the child with `parent_session_id` = the source, the source's
+model and system prompt, and a **copy of the transcript** (new message ids;
+message and tool-call counts copied, token and cost counters zeroed). It then
+**ends the source** with `end_reason: "branched"`. Returns `201` with the
+child. An ended source can be forked again, so siblings are possible. Unknown
+source → `404 session_not_found`.
+
+Lineage visible to a client: only the child's `parent_session_id` and the
+source's `end_reason`. There is **no list-children endpoint**.
+
+Sharp edges:
+
+- **A title conflict leaves a half-made fork.** The title is applied last, so
+  `400 invalid_title` comes back after the child exists (untitled, with the
+  transcript) and the source has ended.
+- **A fork onto a deleted id** → a bare-text `500` ("Server got itself in
+  trouble"). No child is created and the source is not ended.
+
+#### Model lock (POST `/api/sessions/{id}/model`)
+
+The backend of the desktop/browser model picker ("backend-ack a Browser model
+lock"). Body as on create (`model`, `provider`, `provider::model`,
+`model_options`), with the lock always confirmed:
+
+```json
+{
+  "object": "hermes.session.model_lock",
+  "session_id": "wf-research-d",
+  "runtime": { "provider": "anthropic", "model": "claude-sonnet-5-5", "route_source": "raw_request",
+               "requested": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+               "model_lock": "accepted" }
+}
+```
+
+- `{}` or only the `/v1/models` id → `400 missing_model`; a provider alone →
+  `409 model_lock_unavailable` ("…refusing silent global fallback"); unknown
+  session → `404`; a persistence failure → `500 model_lock_persistence_failed`
+  (source-derived).
+- **No validation of the model name**: a nonexistent model was accepted.
+- It persists the lock and **overwrites the session's `model`**. Only session
+  chat reads the lock: later session-chat turns that name no model use it, and
+  an unconfirmed request model can't replace it. Chat completions, Responses
+  and runs ignore it (source-derived).
+- The same effect is reachable per turn through session chat's (or create's)
+  `model`/`provider`/`require_model_lock` fields.
+
+#### Errors
+
+All use the nested envelope with `type: "invalid_request_error"`, `param:
+null` and the `code` shown, except where noted.
+
+| Status | `code` | Where |
+|--------|--------|-------|
+| `400` | `null` | Invalid JSON or non-object body (create, PATCH, fork, model) |
+| `400` | `invalid_session_id` | create (bad characters, path-unsafe, > 256 chars), fork (bad characters) |
+| `400` | `invalid_title` | create, PATCH, fork: title in use |
+| `400` | `invalid_system_prompt` | create |
+| `400` | `missing_model` | create with `require_model_lock`, model lock |
+| `400` | `unsupported_session_field` / `invalid_session_field` | PATCH |
+| `400` | `invalid_pagination` | messages |
+| `404` | `session_not_found` | any `/{id}` route on an unknown id |
+| `409` | `session_exists` | create, fork |
+| `409` | `session_deleted` | create with a retired id |
+| `409` | `session_active_turn` | DELETE during a live turn (source-derived) |
+| `409` | `model_lock_unavailable` | create, model lock |
+| `500` | `model_lock_persistence_failed` | model lock (source-derived) |
+| `500` | bare text | fork onto a deleted id |
+| `503` | `session_db_unavailable` | Store can't be opened: list, create, get, PATCH, DELETE, fork (source-derived). Messages lacks the check and would `500`. |
+
+Plus the shared `401 gateway_auth_failed` and the router's bare-text
+`405`.
+
+#### Sessions and the other surfaces
+
+**One table, many doors.** Session chat, chat completions with
+`X-Hermes-Session-Id`, runs with `session_id`, and Responses chains all admit
+turns onto rows of the **same** sessions table. Turns from every surface land
+in the row's `/messages` and its counters, and every such row is listed by
+`GET /api/sessions` with `source: "api_server"`, with no per-surface marker
+(verified by cross-checks on one session; mechanism source-derived).
+
+| Surface | Picks the row by | Loads context from | Creates the row? |
+|---------|------------------|--------------------|------------------|
+| Session chat | the path id | the session transcript | **No** (`404`) |
+| Chat completions | `X-Hermes-Session-Id`, else a derived `api-<16 hex>` | the transcript when the header is sent, else the request's `messages` | yes |
+| Responses | the previous response's stored session, else the `X-Hermes-Session-Key` session, else a new UUID (`response-<hex>` with an `Idempotency-Key`) | the **response store's snapshot** of the previous response, **not** the transcript | yes |
+| Runs | body `session_id`, else the chained response's session, else the `X-Hermes-Session-Key` session, else the `run_id` itself | the transcript, when a session was selected and there's no `previous_response_id` | yes |
+
+(Source-derived; the session-chat, chat-header, runs and Responses cases were
+each cross-checked live.) The id shape tells the door apart: `api-<hex>` from
+chat, a UUID (or `response-<hex>`) from Responses, `run_<hex>` from runs,
+`api_<epoch>_<hex>` or the caller's id from `POST /api/sessions`.
+
+**Responses chains diverge from the transcript** (verified by token
+accounting). A session-chat turn carrying ~2,100 tokens of filler, added to a
+session that a Responses `conversation` had created, raised that turn's
+`input_tokens` to 17655. The next Responses turn on the same conversation used
+the **same session id** but had `input_tokens` 15546 (the baseline plus the
+first turn only), even though its rows were still written to the shared
+session. So a session and a Responses conversation are **not interchangeable
+handles**: mixing Responses with a transcript-loading surface on one session
+gives each surface a different history.
+
+What each name is:
+
+- **Session id** (`X-Hermes-Session-Id`, a run's `session_id`, the `/api/sessions`
+  id): the row id.
+- **`X-Hermes-Session-Key`**: a declared conversation name that maps to a row
+  and scopes long-term memory. Responses and runs bind or select through it;
+  session chat only echoes it (source-derived).
+- **Responses `conversation`**: a name in the separate response store that
+  points at the latest response id. It reaches a session only through that
+  response, and is a different namespace from both of the above
+  (source-derived).
+
+Continuing across surfaces: a row made by `POST /api/sessions` can be continued
+by session chat, chat (header) and runs (`session_id`), but **not directly by
+Responses**, which can't name a session id (binding it through
+`X-Hermes-Session-Key` first is unverified). A Responses-made row can be
+continued by session chat (verified) and the others, with the snapshot caveat.
+A **non-API row** (`cli`, `telegram`, or created with such a `source`) is
+**refused by every API door** (`409 permission_denied` on session chat;
+source-derived elsewhere).
+
+**Not yet verified:** what a Responses chain does after its session is deleted
+(source suggests a refusal, since a retired id refuses every later turn); and
+whether a turn on an ended (`branched`) session reopens it.
+
+### Session chat — `POST /api/sessions/{id}/chat`, `POST /api/sessions/{id}/chat/stream`
+
+Runs one agent turn on an **existing** session (it is never created on demand:
+unknown id → `404 session_not_found`, on the stream route **before** the SSE
+opens). Context comes from the session's stored transcript. Flags:
+`session_chat`, `session_chat_streaming`.
+
+#### Request
+
+Both routes share one prelude (source-derived).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `message` (alias `input`) | string\|array | **Required**. An array takes chat-completions content parts (images) (source-derived). Missing or empty → `400 missing_message` "Missing 'message' field". |
+| `system_message` (alias `instructions`) | string | Optional, **this turn only**: not persisted (the stored system prompt comes from create) (source-derived). Non-string → `400 invalid_system_message`. |
+| `author` | object | Optional; labels the turn for memory attribution. Non-object → `400 invalid_author` "author must be an object". |
+| `model` / `model_id`, `provider` / `provider_id`, `model_options`, `require_model_lock` | | Runtime selection, as on create. A confirmed session lock wins over body values (source-derived). |
+
+Headers: see Session & memory headers (the path picks the session; a session
+key is only echoed). **`Idempotency-Key` is ignored**: a repeat runs a second
+turn.
+
+Refusals before any turn runs:
+
+| Case | Response |
+|------|----------|
+| Unknown session | `404 session_not_found` |
+| Session with a non-API `source` (`cli`, `telegram`, …) | sync: **`409 permission_denied`** (message `"permission_denied"`). Stream: `200`, then an `error` event. No model call either way. |
+| Concurrency cap | `429 rate_limit_exceeded`, `Retry-After: 1`; the **same** counter as chat, Responses and runs (source-derived) |
+| Gateway draining, other authority refusals (sync) | as elsewhere: `invalid_params` → `400`; `runtime_draining` / `storage_unavailable` / `chain_moved` → `503` with `Retry-After: 1`; `admission_queued` → `503` with `x-should-retry: false`; anything else → `409` (source-derived) |
+
+Concurrent turns on **one** session are queued FIFO by the session authority,
+not refused (source-derived, not probed).
+
+#### Sync response (POST `…/chat`)
+
+`200`, with `X-Hermes-Session-Id` (and `X-Hermes-Session-Key` when sent):
+
+```json
+{
+  "object": "hermes.session.chat.completion",
+  "status": "completed",
+  "session_id": "wf-research-sc1",
+  "message": { "role": "assistant", "content": "ok" },
+  "usage": { "input_tokens": 15535, "output_tokens": 4, "total_tokens": 15539 },
+  "runtime": { "provider": "", "model": "", "route_source": "global",
+               "requested": { "provider": "", "model": "" } }
+}
+```
+
+- `usage` uses **Responses-style** `input_tokens`/`output_tokens`; extra keys may
+  appear (source-derived).
+- `status` is `completed | failed | incomplete | cancelled`. **A failed or
+  partial turn is still `200`**, with no `error` field, no `502` and no
+  `X-Hermes-Completed`/`X-Hermes-Partial` headers (contrast chat completions):
+  `status` is the only signal (source-derived).
+- `session_id` is the **effective** id, which differs from the path id after a
+  mid-turn compression (source-derived).
+- `runtime.model_lock` (`"accepted" | "confirmed"`) appears when a lock is
+  active (source-derived).
+- The server **retries a transient failure once** on the same session, without
+  re-appending the user message (source-derived).
+- The sync route has **no approval hook and exposes no run id**: a gated
+  command would park until the approval timeout and fail closed
+  (source-derived, not probed).
+
+#### Stream (POST `…/chat/stream`)
+
+`200 text/event-stream` with the session headers. Every frame is `event:
+<name>` + `data: <json>`. Every payload carries **`session_id`, `run_id`
+(`run_` + 32 hex), `seq` (1-based) and `ts` (epoch float)**. There are no
+`id:` lines and no `[DONE]`; the stream always ends with **`event: done`**,
+then closes. Observed once: the security response headers were **absent** on
+this SSE response (not compared with the other streams).
+
+Text-only turn (verbatim except `runtime`, which was the sync example's):
+
+```
+event: run.started
+data: {"user_message": {"role": "user", "content": "reply with ok"}, "runtime": {…}, "session_id": "wf-research-sc1", "run_id": "run_0b82da084225489f8aaab4b3d6daa627", "seq": 1, "ts": 1797529951.774912}
+
+event: message.started
+data: {"message": {"id": "msg_2a04a8f47bd345fcb7fa22fdfee14bff", "role": "assistant"}, "session_id": "wf-research-sc1", "run_id": "run_0b82…", "seq": 2, "ts": 1797529951.7749288}
+
+event: assistant.delta
+data: {"message_id": "msg_2a04…", "delta": "ok", "session_id": "wf-research-sc1", "run_id": "run_0b82…", "seq": 3, "ts": 1797529952.7847989}
+
+event: assistant.completed
+data: {"session_id": "wf-research-sc1", "message_id": "msg_2a04…", "content": "ok", "completed": true, "partial": false, "interrupted": false, "runtime": {…}, "run_id": "run_0b82…", "seq": 4, "ts": 1797529952.822847}
+
+event: run.completed
+data: {"session_id": "wf-research-sc1", "message_id": "msg_2a04…", "completed": true, "partial": false, "interrupted": false, "messages": [{"role": "assistant", "content": "ok", "timestamp": 1797529952.7930398, "finish_reason": "stop", "reasoning": null}], "usage": {"input_tokens": 15546, "output_tokens": 4, "total_tokens": 15550}, "runtime": {…}, "run_id": "run_0b82…", "seq": 5, "ts": 1797529952.8228521}
+
+event: done
+data: {"session_id": "wf-research-sc1", "run_id": "run_0b82…", "seq": 6, "ts": 1797529952.822874}
+```
+
+A tool turn inserts `tool.started` (`tool_name: "terminal"`, `preview: "date"`,
+`args: {"command": "date"}`) and then `tool.completed` (`preview: null, args:
+null`) between `message.started` and the deltas.
+
+**Event catalog** (payload beyond the envelope):
+
+| Event | Payload | Notes |
+|-------|---------|-------|
+| `run.started` | `user_message: {role, content}`, `runtime` | Always first. |
+| `message.started` | `message: {id, role: "assistant"}` | Always second. |
+| `assistant.delta` | `message_id`, `delta` | Text deltas. |
+| `assistant.commentary` | `message_id`, `text`, `already_streamed` | Mid-turn commentary, kept out of `assistant.completed` (source-derived). |
+| `tool.started` | `message_id`, `tool_name`, `preview`, `args` | No tool-call id. |
+| `tool.completed` / `tool.failed` | `message_id`, `tool_name`, `preview`, `args` | The **result** verdict: `tool.failed` for an error result (a denied approval, a non-zero exit). `preview`/`args` are `null`. |
+| `tool.progress` | `message_id`, `tool_name: "_thinking"`, `delta` | Reasoning (source-derived; may never fire on this path). |
+| `approval.request` | see below | |
+| `assistant.completed` | `message_id`, `content`, `completed`, `partial`, `interrupted`, `runtime`; optional `turn_exit_reason`, `pending_steer` | |
+| `run.completed` / `run.failed` / `run.cancelled` | `message_id`, `completed`, `partial`, `interrupted`, `messages[]`, `usage`, `runtime`; optional `turn_exit_reason`, `pending_steer` | The **same fields on all three** (unlike runs' `run.cancelled`). Interrupted → cancelled; failed, partial or not completed → failed (source-derived for the last two). |
+| `error` | `message` | Replaces `assistant.completed` and `run.*` when the turn raises or is refused. **No `code`**: a refusal reads `message: "permission_denied"`. |
+| `run.queued` | `status`, `delivery_id` | Peer "Bot Chat" handoff only (source-derived). |
+| `done` | (envelope only) | Always last, even after `error`. |
+
+There are **no** `hermes.status`, `clarify.request` or `approval.settled`
+frames.
+
+Reading the stream:
+
+- **Take the final text from `assistant.completed.content`**, not the joined
+  deltas: deltas can carry leading whitespace (`"\n\nThu Dec 17"`) that
+  `content` has trimmed.
+- **`run.<status>.messages`** is the turn's transcript (assistant and tool
+  messages, no user row, the `/messages` shape without ids). The source says it
+  exists because accumulated deltas can't reconstruct the text segments before
+  tool calls.
+- One `message_id` (`msg_` + 32 hex) spans the whole turn, text before and
+  after tool calls alike. It is **not** a `/messages` row id.
+- A refused turn: `run.started`, `message.started`, `error`
+  (`"permission_denied"`), `done`.
+
+**Approval mid-turn** (verified on the deny path):
+
+```json
+{ "execution_generation": 6, "command": "rm -rf /tmp/x", "description": "delete in root path",
+  "request_id": "279f4db51a714d129c5eaf19394290ce", "allow_session": true, "allow_permanent": true,
+  "event": "approval.request", "run_id": "run_d8656494ee1a45d7a4b770cbda510cfd",
+  "timestamp": 1797529973.884595, "message_id": "msg_6379150be0ee450597bc25a7984b098f",
+  "choices": ["once", "session", "always", "deny"],
+  "session_id": "wf-research-sc1", "seq": 4, "ts": 1797529973.884608 }
+```
+
+It is chat completions' rewritten dict (`request_id`, `allow_session`,
+`allow_permanent`, no `kind`) plus `message_id` and the session envelope; it
+carries both `timestamp` and `ts` and repeats `event`. **Answer it with `POST
+/v1/runs/{run_id}/approval`** using the stream's `run_id` and the Runs body
+(`{request_id, execution_generation, choice}`), which returned `200 {run_id,
+status: "resolved", prompt_id}`. A denial yields `tool.failed`, and the turn
+still ends `completed`. Clarify prompts are not forwarded to the stream; one
+would show only in the run poll's `pending_controls` (source-derived, not
+probed).
+
+**The stream's `run_id` in the Runs API.** `GET /v1/runs/{run_id}` works during
+and after the turn (the admission projection: `status`, `session_id`,
+`admission_id`, `execution_generation`, `output`, `usage`; `pending_controls`
+while waiting). **`GET /v1/runs/{run_id}/events` → `404`**: the stream can't be
+resumed, so after a drop, poll the run or read `/messages`. `POST
+/v1/runs/{run_id}/stop` should apply (source-derived, not probed).
+`execution_generation` counts admissions on the **session** (6 on its sixth
+turn). For a refused turn the poll returns the legacy record shape (`status:
+"failed"`, `last_event: "run.failed"`, `error: "permission_denied"`).
+
+**Not yet verified:** whether dropping the connection stops the turn (the
+handler interrupts the agent, but the admission waiter is shielded); whether
+`tool.progress` reasoning or `assistant.commentary` ever fire; clarify
+behavior.
+
+**Compared with the other streams:**
+
+| | Chat completions | Responses | Runs events | Session chat |
+|---|---|---|---|---|
+| Sequence | none | `sequence_number` (0-based) | `seq` + `id:` | `seq` (1-based), no `id:` |
+| Timestamp | `created` | `created_at` | `timestamp` | `ts` |
+| Resumable | no | no | yes (`Last-Event-ID`) | **no** |
+| Tool events | `hermes.tool.progress` | `function_call` items | `tool.started` / `tool.completed {error}` | `tool.started`, `tool.completed` / `tool.failed` |
+| Final text | joined deltas | `response.completed` | `run.completed.output` | `assistant.completed.content` |
+| Approval answered at | `/v1/runs/{chatcmpl}/approval` | n/a | `/v1/runs/{run}/approval` (+ `approval.settled`) | `/v1/runs/{run}/approval`, no settled frame |
+| `usage` keys | prompt/completion | input/output | input/output | input/output |
+| `Idempotency-Key` | honored | honored | honored | **ignored** |
+
+Its closest relative is the Runs vocabulary (`run.*`, `tool.*`, the
+`completed`/`partial`/`interrupted` flags), pushed inline on the POST with
+Responses-style named frames.
+
 ---
 
 ## Behavior notes & limitations
@@ -1218,12 +1961,14 @@ interpreted in the server's local zone even when `timezone` is set (observed).
   separate ports. Each advertises its model id as the profile name.
 - **Proxy mode:** another gateway can point `GATEWAY_PROXY_URL` at this server to
   relay messages (split deployments).
+- **Not client surface** (source-derived; neither is advertised):
+  - `POST /api/cron/fire` is a webhook from the Chronos scheduler into the
+    agent, authenticated by a scheduler-minted JWT, not `API_SERVER_KEY`.
+  - `/v1/room-members/*` (invitations, grant refresh/revoke, runs/close) is a
+    peer protocol used only by the TUI's hosted-room code, with scoped grants.
 
 ## Related documentation (not yet captured)
 
-- New server surface: `/api/sessions*` (session resources, chat, fork, model
-  lock), `/v1/skills`, `/v1/toolsets`, `/api/model/options`,
-  `/v1/room-members/*`, `/api/cron/fire`.
 - Open WebUI integration: `/docs/user-guide/messaging/open-webui`
 - Security / approvals: `/docs/user-guide/security`
 - Profiles: `/docs/user-guide/profiles`
