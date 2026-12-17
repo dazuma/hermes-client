@@ -352,8 +352,9 @@ describe ::HermesAgent::Client::Transport do
     ::WebMock.disable!
     server = ::TCPServer.new("127.0.0.1", 0)
     release = ::Thread::Queue.new
+    handlers = []
     acceptor = ::Thread.new do
-      loop { ::Thread.new(server.accept) { |sock| serve_held_stream(sock, release) } }
+      loop { handlers << ::Thread.new(server.accept) { |sock| serve_held_stream(sock, release) } }
     rescue ::IOError, ::SystemCallError
       nil
     end
@@ -362,6 +363,8 @@ describe ::HermesAgent::Client::Transport do
     release&.close
     server&.close
     acceptor&.join(1)
+    # Keep-alive handlers may still be blocked reading an idle client socket.
+    handlers&.each(&:kill)
   end
 
   def serve_held_stream(sock, release)
@@ -394,9 +397,11 @@ describe ::HermesAgent::Client::Transport do
     with_held_stream_server do |base_url|
       tr = transport(base_url: base_url, read_timeout: 10)
       tr.post("/warmup", {}) # open the persistent session connection first
-      tr.stream_post("/stream", {})
+      stream = tr.stream_post("/stream", {}).body
       result = ::Timeout.timeout(3) { tr.post("/control", {}) }
       assert_equal({"ok" => true}, result.body)
+      # The post left the stream unread: its first event is still there to read.
+      assert_equal("data: {}\n\n", ::Timeout.timeout(3) { stream.first })
     end
   end
 

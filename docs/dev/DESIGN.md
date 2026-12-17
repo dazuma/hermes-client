@@ -259,7 +259,7 @@ Notes:
   Because the session holds live connection state, the transport — and the
   `Client` — is **not thread-safe**; use one client per thread.
 - **Transport / connection: streams use a dedicated connection.** The
-  persistent session serves every *non-streaming* request only. `stream_post`
+  persistent session serves only *non-streaming* requests. `stream_post`
   and `stream_get` each open a fresh, **non-persistent** `HTTP` client per
   stream (same base URL, default/auth headers and timeouts; built by
   `Transport#stream_client`). **Why: the flush deadlock.** On a persistent
@@ -274,7 +274,9 @@ Notes:
   open. The cost is one TCP/TLS handshake per stream, negligible next to model
   latency. The stream's connection closes when iteration ends — body fully
   read, read failure, or the consumer stopping early (`break`, `first`) —
-  via an `ensure` in `map_stream_errors`. Any future retry loop wraps
+  via an `ensure` in `map_stream_errors`. A stream that is never iterated (or
+  is abandoned mid-way through external `next` iteration) keeps its socket
+  until garbage collection; see Known limitations. Any future retry loop wraps
   `stream_post` / `stream_get` unchanged: each attempt opens its own
   connection.
 - The bearer token is sent as `Authorization: Bearer <api_key>` on every
@@ -671,6 +673,14 @@ findings now live in the resource sections above and in
   The aggregator is deliberately **left un-generalized** against this unused
   surface; the raw per-choice data is still reachable via `ChatCompletionChunk#to_h`
   if a future deployment honors `n` — only then generalize.
+- **An un-iterated stream holds its socket until GC.** Each stream's dedicated
+  connection is closed when iteration ends (see Client construction and
+  configuration → Transport / connection), but a stream the caller never
+  iterates — or abandons mid-way through external `each.next` iteration,
+  since fibers are not unwound — keeps its socket open until it is garbage
+  collected. Harmless for the session (it no longer shares that connection);
+  closing it deterministically would need a `Stream#close` or a block-scoped
+  API. Deferred until a caller needs it.
 - **No retry/backoff** — resolved as *won't build*, not merely deferred. A read
   of the gateway source (`gateway/platforms/api_server.py`) confirms the server
   signals **no automatically-retryable condition**: it sends no `Retry-After`
