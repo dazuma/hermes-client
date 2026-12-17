@@ -248,9 +248,9 @@ module HermesAgent
         # invalid one.
         #
         # This call is not retried after a dropped connection or timeout (see
-        # {Configuration#max_retries}). Answering the same prompt again with the
-        # same choice is safe: it returns
-        # {Entities::RunPromptResponse#already_resolved?}.
+        # {Configuration#max_retries}): answering a prompt that is no longer
+        # pending raises {ConflictError} (`approval_not_pending`), so poll
+        # {#get} to see whether a lost answer was applied.
         #
         # @param run_id [String] The run id (`"run_…"`).
         # @param prompt [Entities::RunPrompt] The approval prompt to answer. A
@@ -264,9 +264,9 @@ module HermesAgent
         # @raise [BadRequestError] With {APIError#code} `invalid_params` on an
         #     invalid choice.
         # @raise [ConflictError] With {APIError#code} `stale_generation` if the
-        #     run has moved to a newer execution generation, or
-        #     `approval_not_pending` if the prompt is not pending (unknown, or
-        #     already answered differently).
+        #     run is no longer executing the prompt's generation (it moved on,
+        #     or finished), or `approval_not_pending` if the prompt is unknown,
+        #     already answered, or a clarify prompt.
         # @raise [NotFoundError] If no such run exists.
         # @raise [APIError] If the server returns another non-2xx response.
         #
@@ -297,8 +297,11 @@ module HermesAgent
         # @raise [ArgumentError] If `prompt` is an approval prompt (use
         #     {#respond_approval}). No request is sent.
         # @raise [ConflictError] With {APIError#code} `stale_generation` if the
-        #     run has moved to a newer execution generation, or
-        #     `approval_not_pending` if the prompt is not pending.
+        #     run is no longer executing the prompt's generation (it moved on,
+        #     or finished), or `approval_not_pending` if the prompt is unknown,
+        #     already answered, or an approval prompt.
+        # @raise [BadRequestError] With {APIError#code} `invalid_params` if the
+        #     answer is not a String.
         # @raise [NotFoundError] If no such run exists.
         # @raise [APIError] If the server returns another non-2xx response.
         #
@@ -346,10 +349,16 @@ module HermesAgent
         # This call is not retried after a dropped connection or timeout (see
         # {Configuration#max_retries}).
         #
-        # @param run [Entities::Run] The run, as polled with {#get}.
+        # @param run [Entities::Run] The run, as polled with {#get}; a sparse
+        #     run such as the create response lacks the needed fields.
         # @return [Entities::RunUnknownResolution] The admission receipt.
         # @raise [ConflictError] With {APIError#code} `not_found` if the
-        #     admission or generation no longer matches.
+        #     run's admission is no longer the one observed, or
+        #     `stale_generation` if the generation differs or the admission is
+        #     no longer `"unknown"`. (Repeating a resolution that succeeded
+        #     returns the same receipt.)
+        # @raise [BadRequestError] With {APIError#code} `invalid_params` if
+        #     `run` lacks the admission fields (e.g. the create response).
         # @raise [NotFoundError] If no such run exists.
         # @raise [APIError] If the server returns another non-2xx response.
         #

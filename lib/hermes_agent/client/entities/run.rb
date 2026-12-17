@@ -335,8 +335,8 @@ module HermesAgent
       # - `clarify.request`, `clarify.settled`: the agent asks the caller a
       #   question ({#prompt}), and the answer was applied ({#prompt_id},
       #   {#execution_generation}).
-      # - `run.steered`: a steer was accepted ({#accepted?}). `run.queued`: the run is queued
-      #   ({#message}). Neither is terminal.
+      # - `run.steered`: a steer was accepted ({#accepted?}). `run.queued`:
+      #   the run is queued ({#message}). Neither is terminal.
       # - `replay.truncated`: sent first on a resumed stream whose resume point
       #   is older than the retained backlog ({#oldest_retained_seq},
       #   {#requested_seq}). It has no {#seq}.
@@ -817,8 +817,9 @@ module HermesAgent
         end
 
         ##
-        # Whether this exact answer was already committed (an idempotent
-        # retry). Not an error.
+        # Whether the prompt was settled by something else (it timed out, or
+        # another answer won) between the server's pending check and this
+        # answer. Not an error, but this answer may not have taken effect.
         # @return [boolean]
         #
         def already_resolved?
@@ -859,7 +860,8 @@ module HermesAgent
         end
 
         ##
-        # The admission's outcome.
+        # The admission's outcome: `"interrupted"`, or `"completed"` /
+        # `"failed"` when the server had captured the turn's result.
         # @return [String, nil]
         #
         def outcome
