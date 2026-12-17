@@ -11,6 +11,7 @@ require "hermes_agent/client/resources/capabilities"
 require "hermes_agent/client/resources/chat"
 require "hermes_agent/client/resources/health"
 require "hermes_agent/client/resources/jobs"
+require "hermes_agent/client/resources/model_catalog"
 require "hermes_agent/client/resources/models"
 require "hermes_agent/client/resources/responses"
 require "hermes_agent/client/resources/runs"
@@ -120,6 +121,15 @@ module HermesAgent
     #
     def models
       @models ||= Resources::Models.new(@transport)
+    end
+
+    ##
+    # The model catalog resource (the providers the gateway can route to,
+    # with their upstream models).
+    # @return [Resources::ModelCatalog]
+    #
+    def model_catalog
+      @model_catalog ||= Resources::ModelCatalog.new(@transport)
     end
 
     ##
