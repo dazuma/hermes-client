@@ -78,9 +78,17 @@ module HermesAgent
         # @param extra [Hash] Additional request-body fields (e.g. sampling
         #     parameters) merged into the body as-is.
         # @return [Entities::ChatCompletion] The completion, carrying the
-        #     session headers returned by the server.
+        #     session headers returned by the server. A partial turn that still
+        #     produced text (e.g. truncated output, or an exhausted iteration
+        #     budget) is returned, not raised: check its
+        #     {Entities::ChatCompletion#hermes} (set only when the turn did not
+        #     complete cleanly) and its choice's `finish_reason`.
         # @raise [ConflictError] With {APIError#code} `admission_conflict` if
         #     `idempotency_key` was already used with a different payload.
+        # @raise [ServerError] With {APIError#status} `502` and {APIError#code}
+        #     `agent_incomplete` if the turn failed or was cut short without
+        #     producing any text. The outcome flags are in the error payload's
+        #     `hermes` object (`error.error["hermes"]`). A `502` is not retried.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(messages:, model: nil, provider: nil, model_options: nil,
@@ -116,6 +124,16 @@ module HermesAgent
         # {Entities::ChatCompletion} is returned once the stream closes. Without
         # a block, a {Stream} is returned for the caller to iterate; its
         # {Stream#result} is the assembled completion.
+        #
+        # Reasoning, when the model emits it, arrives on its own chunks
+        # ({Entities::ChatCompletionChunk#reasoning_delta}) and is assembled
+        # into the message's `reasoning_content`, apart from the reply text.
+        #
+        # An in-band turn failure does **not** raise (the one exception is an
+        # `AuthorityRefusal`, normally an idempotency key conflict; see below). The stream ends normally, and
+        # the failure is reported on the assembled completion: check its
+        # {Entities::ChatCompletion#hermes}, {Entities::ChatCompletion#error},
+        # and the choice's `finish_reason` (anything but `"stop"`).
         #
         # @param messages [Array<Hash>] The OpenAI-style message array (see
         #     {#create}).
@@ -221,29 +239,33 @@ module HermesAgent
           # @raise [ConflictError] If the chunk is the in-band key conflict.
           #
           def new(data)
-            raise_on_key_conflict(data)
-            Entities::ChatCompletionChunk.new(data)
+            chunk = Entities::ChatCompletionChunk.new(data)
+            raise_on_key_conflict(chunk)
+            chunk
           end
 
           private
 
           ##
-          # Raise {ConflictError} if the chunk's `error` is an
-          # `AuthorityRefusal`. Its `code` is filled from the message (the
+          # Raise {ConflictError} if the chunk's {Entities::ChatCompletionChunk#error}
+          # is an `AuthorityRefusal`. Its `code` is filled from the message (the
           # server's convention: the message is the code, e.g.
           # `admission_conflict`), its `status` is the stream's real `200`, and
-          # its `body` is the chunk as JSON.
+          # its `body` is the chunk as JSON. Any other in-band error is left on
+          # the chunk, not raised.
           #
-          # @param data [Hash] The parsed chunk.
+          # @param chunk [Entities::ChatCompletionChunk] The parsed chunk.
           # @return [void]
           #
-          def raise_on_key_conflict(data)
-            error = data["error"] if data.is_a?(::Hash)
-            return unless error.is_a?(::Hash) && error["type"] == AUTHORITY_REFUSAL
+          def raise_on_key_conflict(chunk)
+            return unless chunk.to_h.is_a?(::Hash)
 
-            message = error["message"]
-            raise ConflictError.new(message, status: 200, body: ::JSON.generate(data), headers: @headers,
-                                             error: error.merge("code" => message))
+            error = chunk.error
+            return unless error&.type == AUTHORITY_REFUSAL
+
+            message = error.message
+            raise ConflictError.new(message, status: 200, body: ::JSON.generate(chunk.to_h), headers: @headers,
+                                             error: error.to_h.merge("code" => message))
           end
         end
       end
