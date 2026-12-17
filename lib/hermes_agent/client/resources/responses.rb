@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "hermes_agent/client/entities/response"
+require "hermes_agent/client/entities/stream_status"
 require "hermes_agent/client/conversation"
 require "hermes_agent/client/util"
 
@@ -19,6 +20,20 @@ module HermesAgent
       # assume an older response remains retrievable.
       #
       class Responses
+        ##
+        # The SSE `event:` name of the server's status notices, which are routed
+        # to {Entities::StreamStatus} rather than {Entities::ResponseStreamEvent}.
+        #
+        STATUS_EVENT = "hermes.status"
+
+        ##
+        # Routes each stream frame by its SSE `event:` name.
+        #
+        # @private
+        EVENT_CLASS = lambda do |name|
+          name == STATUS_EVENT ? Entities::StreamStatus : Entities::ResponseStreamEvent
+        end
+
         ##
         # Create the resource.
         #
@@ -93,12 +108,18 @@ module HermesAgent
         ##
         # Create a response, streaming the turn's events.
         #
-        # With a block, each {Entities::ResponseStreamEvent} is yielded as it
-        # arrives and the assembled {Entities::Response} is returned once the
-        # stream closes. Without a block, a {Stream} is returned for the caller
-        # to iterate; its {Stream#result} is the assembled response. The final
-        # response is taken from the terminal `response.completed` event (see
+        # With a block, each event is yielded as it arrives and the assembled
+        # {Entities::Response} is returned once the stream closes. Without a
+        # block, a {Stream} is returned for the caller to iterate; its
+        # {Stream#result} is the assembled response. The final response is
+        # taken from the terminal `response.completed` event (see
         # {Entities::Response.from_events}).
+        #
+        # Events are {Entities::ResponseStreamEvent}s, except that a named
+        # `hermes.status` frame (a server lifecycle or warning notice, such as
+        # a provider wait or context compaction) is surfaced as an
+        # {Entities::StreamStatus}. Status notices are not part of the
+        # assembled response.
         #
         # @param input [String, Array<Hash>] The input (see {#create}).
         # @param previous_response_id [String, nil] The id of a prior response
@@ -126,7 +147,8 @@ module HermesAgent
         #     {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
-        # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
+        # @yieldparam event [Entities::ResponseStreamEvent, Entities::StreamStatus]
+        #     Each streamed event: a Responses event, or a `hermes.status` notice.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         # @raise [ConflictError] With {APIError#code} `admission_conflict` if
@@ -175,7 +197,8 @@ module HermesAgent
         # @param idempotency_key [String, nil] Sent as the `Idempotency-Key`
         #     request header (see {#stream_create}). Omitted when nil.
         # @param extra [Hash] Additional request-body fields.
-        # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
+        # @yieldparam event [Entities::ResponseStreamEvent, Entities::StreamStatus]
+        #     Each streamed event: a Responses event, or a `hermes.status` notice.
         # @return [Entities::Response, Stream] The assembled response when a
         #     block is given, otherwise the {Stream}.
         #
@@ -189,7 +212,7 @@ module HermesAgent
                                           headers: Util.request_headers(session_key: session_key,
                                                                         idempotency_key: idempotency_key))
           session = Util.session_headers(result.headers)
-          stream = Stream.new(result.body, event_class: Entities::ResponseStreamEvent) do |events|
+          stream = Stream.new(result.body, event_class: EVENT_CLASS) do |events|
             response = Entities::Response.from_events(events, **session)
             on_result&.call(response)
             response

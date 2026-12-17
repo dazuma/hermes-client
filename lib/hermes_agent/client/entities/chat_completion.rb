@@ -2,6 +2,8 @@
 
 require "hermes_agent/client/entity"
 require "hermes_agent/client/entities/session_headers"
+require "hermes_agent/client/entities/run"
+require "hermes_agent/client/entities/stream_status"
 
 module HermesAgent
   class Client
@@ -264,6 +266,83 @@ module HermesAgent
       end
 
       ##
+      # A named `approval.request` frame on the chat-completions stream: the
+      # server agent tried a dangerous command and the turn is parked until
+      # the caller answers (or the approval times out, which counts as a
+      # deny).
+      #
+      # There is no chat-side method to answer it. Use the Runs control API on
+      # the turn's {#run_id} (the `chatcmpl-…` id), which can be called from
+      # inside the stream block on the same client:
+      #
+      #     client.chat.stream_create(messages: msgs) do |event|
+      #       if event.is_a?(HermesAgent::Client::Entities::ChatApprovalRequest)
+      #         client.runs.respond_approval(event.run_id, event.prompt, choice: "deny")
+      #       end
+      #     end
+      #
+      # The answer works only while the turn is live. After the stream ends,
+      # answering raises {ConflictError} with {APIError#code} `not_found`.
+      # While the turn is live it can also be polled with
+      # `client.runs.get(event.run_id)`. Non-streaming chat
+      # ({Resources::Chat#create}) has no approval hook.
+      #
+      # The server rewrites the prompt for the chat stream: the frame has no
+      # `kind`, and carries the prompt id as `request_id`. {#prompt} normalizes
+      # both, so it behaves like a Runs prompt. The raw `request_id` and the
+      # `allow_session` / `allow_permanent` flags (which duplicate
+      # {RunPrompt#choices}) are reachable only via {#to_h} / {#[]}.
+      #
+      class ChatApprovalRequest < Entity
+        ##
+        # The SSE event name, `"approval.request"`.
+        # @return [String, nil]
+        #
+        def event
+          self["event"]
+        end
+
+        ##
+        # The chat turn's id (`"chatcmpl-…"`), which the Runs control API
+        # accepts as a run id while the turn is live.
+        # @return [String, nil]
+        #
+        def run_id
+          self["run_id"]
+        end
+
+        ##
+        # The id of the session the turn belongs to.
+        # @return [String, nil]
+        #
+        def session_id
+          self["session_id"]
+        end
+
+        ##
+        # When the approval was requested, as a Unix timestamp (seconds).
+        # @return [Numeric, nil]
+        #
+        def timestamp
+          self["timestamp"]
+        end
+
+        ##
+        # The approval prompt, as a {RunPrompt} built from a normalized copy of
+        # this frame: `prompt_id` is taken from the frame's `request_id`, and
+        # `kind` is `"approval"`. Pass it to
+        # {Resources::Runs#respond_approval} with {#run_id}.
+        # @return [RunPrompt]
+        #
+        def prompt
+          data = to_h.dup
+          data["prompt_id"] = data.delete("request_id")
+          data["kind"] = "approval"
+          RunPrompt.new(data)
+        end
+      end
+
+      ##
       # The result of a chat completion (`POST /v1/chat/completions`).
       # Field readers are best-effort; {#to_h} remains the source of truth.
       #
@@ -276,8 +355,9 @@ module HermesAgent
         # one: the message text is the concatenation of every chunk's
         # `delta.content`, the role and finish_reason are taken from the chunks
         # that carry them, and the usage from the final chunk. Single-choice
-        # (`choices[0]`) is assumed. Non-chunk events (e.g. {ChatToolProgress})
-        # are ignored, so the assembled text holds only the assistant's reply.
+        # (`choices[0]`) is assumed. Non-chunk events (e.g. {ChatToolProgress},
+        # {ChatApprovalRequest}, {StreamStatus}) are ignored, so the assembled
+        # text holds only the assistant's reply.
         #
         # @param events [Array<Entity>] The streamed events, in order; only
         #     {ChatCompletionChunk}s contribute to the result.

@@ -247,12 +247,18 @@ module HermesAgent
         # against {Entities::RunPrompt#choices} locally; the server rejects an
         # invalid one.
         #
+        # It also answers an approval on a streaming chat turn: pass the
+        # `chatcmpl-…` id and prompt of an {Entities::ChatApprovalRequest}, from
+        # inside the chat stream block. That works only while the chat turn is
+        # live.
+        #
         # This call is not retried after a dropped connection or timeout (see
         # {Configuration#max_retries}): answering a prompt that is no longer
         # pending raises {ConflictError} (`approval_not_pending`), so poll
         # {#get} to see whether a lost answer was applied.
         #
-        # @param run_id [String] The run id (`"run_…"`).
+        # @param run_id [String] The run id (`"run_…"`), or the `chatcmpl-…` id
+        #     of a live chat turn ({Entities::ChatApprovalRequest#run_id}).
         # @param prompt [Entities::RunPrompt] The approval prompt to answer. A
         #     prompt built from persisted ids alone (no
         #     {Entities::RunPrompt#kind}) is accepted as is.
@@ -266,7 +272,8 @@ module HermesAgent
         # @raise [ConflictError] With {APIError#code} `stale_generation` if the
         #     run is no longer executing the prompt's generation (it moved on,
         #     or finished), or `approval_not_pending` if the prompt is unknown,
-        #     already answered, or a clarify prompt.
+        #     already answered, or a clarify prompt, or `not_found` if `run_id`
+        #     is a chat turn's id and that turn has ended.
         # @raise [NotFoundError] If no such run exists.
         # @raise [APIError] If the server returns another non-2xx response.
         #

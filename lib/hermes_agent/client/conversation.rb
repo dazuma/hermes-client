@@ -131,7 +131,8 @@ module HermesAgent
       #     a key also makes the call retryable after a dropped connection or
       #     timeout, until the stream opens (see {Configuration#max_retries}).
       # @param extra [Hash] Additional request-body fields merged into the body.
-      # @yieldparam event [Entities::ResponseStreamEvent] Each streamed event.
+      # @yieldparam event [Entities::ResponseStreamEvent, Entities::StreamStatus]
+      #     Each streamed event: a Responses event, or a `hermes.status` notice.
       # @return [Entities::Response, Stream] The assembled response when a block
       #     is given, otherwise the {Stream}.
       # @raise [ConflictError] With {APIError#code} `admission_conflict` if

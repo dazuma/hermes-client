@@ -560,6 +560,17 @@ describe "Resources::Runs control methods" do
       assert_equal({request_id: "p5", execution_generation: 1, choice: "deny"}, transport.requested_body)
     end
 
+    it "answers a chat approval request at the chatcmpl id with the Runs body" do
+      request = ::HermesAgent::Client::Entities::ChatApprovalRequest.new(
+        "event" => "approval.request", "run_id" => "chatcmpl-abc", "request_id" => "90b6",
+        "execution_generation" => 1, "allow_session" => true, "allow_permanent" => true,
+        "choices" => ["once", "session", "always", "deny"]
+      )
+      runs.respond_approval(request.run_id, request.prompt, choice: "deny")
+      assert_equal("/v1/runs/chatcmpl-abc/approval", transport.requested_path)
+      assert_equal({request_id: "90b6", execution_generation: 1, choice: "deny"}, transport.requested_body)
+    end
+
     it "raises ArgumentError for a clarify prompt, without a request" do
       assert_raises(::ArgumentError) { runs.respond_approval("run_1", clarify_prompt, choice: "deny") }
       assert_nil(transport.requested_path)
