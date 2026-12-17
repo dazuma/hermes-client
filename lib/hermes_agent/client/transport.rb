@@ -104,7 +104,7 @@ module HermesAgent
       #
       def get(path)
         with_retries(:get) do
-          response = map_request_errors { session.get(url_for(path)) }
+          response = session.get(url_for(path))
           handle(response)
         end
       end
@@ -123,7 +123,7 @@ module HermesAgent
       #
       def post(path, body, headers: nil)
         with_retries(:post, headers) do
-          response = map_request_errors { session.post(url_for(path), json: body, headers: headers) }
+          response = session.post(url_for(path), json: body, headers: headers)
           Result.new(body: handle(response), headers: normalize_headers(response.headers))
         end
       end
@@ -143,7 +143,7 @@ module HermesAgent
       #
       def patch(path, body)
         with_retries(:patch) do
-          response = map_request_errors { session.patch(url_for(path), json: body) }
+          response = session.patch(url_for(path), json: body)
           handle(response)
         end
       end
@@ -158,7 +158,7 @@ module HermesAgent
       #
       def delete(path)
         with_retries(:delete) do
-          response = map_request_errors { session.delete(url_for(path)) }
+          response = session.delete(url_for(path))
           handle(response)
         end
       end
@@ -181,7 +181,7 @@ module HermesAgent
       #
       def stream_post(path, body, headers: nil)
         response = with_retries(:post, headers) do
-          check_stream_status(map_request_errors { stream_client.post(url_for(path), json: body, headers: headers) })
+          check_stream_status(stream_client.post(url_for(path), json: body, headers: headers))
         end
         Result.new(body: map_stream_errors(response.body), headers: normalize_headers(response.headers))
       end
@@ -202,7 +202,7 @@ module HermesAgent
       #
       def stream_get(path)
         response = with_retries(:get) do
-          check_stream_status(map_request_errors { stream_client.get(url_for(path)) })
+          check_stream_status(stream_client.get(url_for(path)))
         end
         map_stream_errors(response.body)
       end
@@ -213,10 +213,12 @@ module HermesAgent
       # Run one request attempt, repeating it under the automatic retry policy
       # (see {Configuration#max_retries}) until it succeeds, fails in a way that
       # is not retryable, or runs out of retries. The block is one whole
-      # attempt: it issues the request and checks the status, so a failed
-      # attempt arrives here as the mapped {APIError}, {ConnectionError} or
-      # {TimeoutError}. When the attempts stop, the last error is re-raised
-      # unchanged.
+      # attempt: it issues the request, checks the status, and (for a
+      # non-streaming request) reads the body. It runs inside
+      # `map_request_errors`, so a transport failure at any point of the attempt
+      # arrives here as {ConnectionError} or {TimeoutError}, and an error status
+      # as the mapped {APIError}. When the attempts stop, the last error is
+      # re-raised unchanged.
       #
       # For a stream, the block ends once the response status has been
       # checked; the body is read later, outside this loop, so a failure
@@ -229,10 +231,10 @@ module HermesAgent
       # @yield One request attempt.
       # @return [Object] The value of the first successful attempt.
       #
-      def with_retries(verb, headers = nil)
+      def with_retries(verb, headers = nil, &)
         retries = 0
         begin
-          yield
+          map_request_errors(&)
         rescue APIError, ConnectionError, TimeoutError => e
           delay = retry_delay(e, verb, headers, retries)
           raise if delay.nil?
@@ -259,7 +261,7 @@ module HermesAgent
       #     `nil` to raise the error now.
       #
       def retry_delay(error, verb, headers, retries)
-        return nil if retries >= @config.max_retries
+        return nil if retries >= @config.max_retries.to_i
         if error.is_a?(APIError)
           return nil if error.headers["x-should-retry"].to_s.strip.casecmp?("false")
           return nil unless [429, 503].include?(error.status)
@@ -342,11 +344,12 @@ module HermesAgent
       end
 
       ##
-      # Run an HTTP request, translating the `http` gem's transport-level
-      # failures into the client's {Error} hierarchy.
+      # Run an HTTP request attempt (or a stream body read), translating the
+      # `http` gem's transport-level failures into the client's {Error}
+      # hierarchy.
       #
-      # @yield The block that issues the request and returns its response.
-      # @return [HTTP::Response]
+      # @yield The block that issues the request or reads the body.
+      # @return [Object] The value of the block.
       # @raise [TimeoutError] On an open or read timeout.
       # @raise [ConnectionError] On a socket, DNS, or TLS failure.
       #

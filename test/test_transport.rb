@@ -607,7 +607,7 @@ describe ::HermesAgent::Client::Transport do
         transport(base_url: base, max_retries: 6).get("/health")
       end
       assert_equal(6, sleeps.size)
-      assert_includes(4.0..8.0, sleeps[4])
+      assert_includes(6.0..8.0, sleeps[4])
       assert_includes(6.0..8.0, sleeps[5])
     end
 
@@ -620,6 +620,54 @@ describe ::HermesAgent::Client::Transport do
       assert_empty(sleeps)
     end
 
+    it "treats a nil max_retries as no retries" do
+      stub_request(:get, url).to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"})
+      assert_raises(::HermesAgent::Client::ServerError) do
+        transport(base_url: base, max_retries: nil).get("/health")
+      end
+      assert_requested(:get, url, times: 1)
+    end
+
+    # A canned http-gem response whose body raises raise_error when read.
+    def response_with_broken_body(code, raise_error)
+      status = ::Object.new
+      status.define_singleton_method(:success?) { (200..299).cover?(code) }
+      body = ::Object.new
+      body.define_singleton_method(:to_s) { raise raise_error }
+      response = ::Object.new
+      response.define_singleton_method(:status) { status }
+      response.define_singleton_method(:code) { code }
+      response.define_singleton_method(:body) { body }
+      response.define_singleton_method(:headers) { {} }
+      response
+    end
+
+    it "maps and retries a failure while reading a non-streaming response body" do
+      broken = response_with_broken_body(200, ::HTTP::ConnectionError.new("reset while reading body"))
+      stub_request(:get, url).to_return(status: 200, body: %({"status":"ok"}))
+      tr = transport(base_url: base)
+      real_session = tr.send(:session)
+      calls = 0
+      fake_session = ::Object.new
+      fake_session.define_singleton_method(:get) do |*args|
+        calls += 1
+        calls == 1 ? broken : real_session.get(*args)
+      end
+      tr.define_singleton_method(:session) { fake_session }
+      assert_equal({"status" => "ok"}, tr.get("/health"))
+      assert_equal(2, calls)
+    end
+
+    it "maps a failure while reading a stream's error body" do
+      broken = response_with_broken_body(503, ::HTTP::TimeoutError.new("read timed out"))
+      fake_client = ::Object.new
+      fake_client.define_singleton_method(:post) { |*_args, **_kwargs| broken }
+      tr = transport(base_url: base)
+      tr.define_singleton_method(:stream_client) { fake_client }
+      assert_raises(::HermesAgent::Client::TimeoutError) { tr.stream_post("/v1/responses", {}) }
+      assert_empty(sleeps)
+    end
+
     it "retries a stream_post 503 and returns the stream" do
       stub_request(:post, post_url)
         .to_return(status: 503, body: "{}", headers: {"Retry-After" => "1"}).then
@@ -628,6 +676,7 @@ describe ::HermesAgent::Client::Transport do
       assert_equal("data: {}\n\n", result.body.to_a.join)
       assert_equal("sid-1", result.headers["x-hermes-session-id"])
       assert_requested(:post, post_url, times: 2)
+      assert_equal([1.0], sleeps)
     end
 
     it "retries a stream_get 503 and returns the stream" do
