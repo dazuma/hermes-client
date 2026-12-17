@@ -803,6 +803,35 @@ describe "chat" do
       refute_empty(completion.choices.first.message.content)
     end
 
+    it "denies a chat approval from inside the stream block on the same client" do
+      requests = []
+      answers = []
+      completion = client.chat.stream_create(
+        messages: [{role: "user", content: ::HermesAgent::Tests::APPROVAL_TRIGGER}]
+      ) do |event|
+        next unless event.is_a?(::HermesAgent::Client::Entities::ChatApprovalRequest)
+
+        requests << event
+        answers << client.runs.respond_approval(event.run_id, event.prompt, choice: "deny")
+      end
+
+      assert_equal(1, requests.size)
+      request = requests.first
+      assert_match(/\Achatcmpl-/, request.run_id)
+      assert_equal(true, request.prompt.approval?)
+      refute_nil(request.prompt.prompt_id)
+      assert_includes(request.prompt.command, "rm -rf /tmp/hermes_client_approval_probe")
+      assert_equal(true, answers.first.resolved?)
+      assert_equal(request.prompt.prompt_id, answers.first.prompt_id)
+      assert_equal("stop", completion.choices.first.finish_reason)
+
+      # Once the turn has ended, the chatcmpl id no longer resolves.
+      error = assert_raises(::HermesAgent::Client::ConflictError) do
+        client.runs.respond_approval(request.run_id, request.prompt, choice: "deny")
+      end
+      assert_equal("not_found", error.code)
+    end
+
     it "returns a server-generated session id and no session key when none is sent" do
       completion = client.chat.create(messages: [{role: "user", content: "Say hello."}])
       refute_nil(completion.session_id, "expected the server to generate a session id")

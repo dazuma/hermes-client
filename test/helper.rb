@@ -11,6 +11,13 @@ require "hermes-client"
 module HermesAgent
   # Shared support code for the test suite.
   module Tests
+    # A prompt that trips the server's approval gate. The gate only fires when
+    # the gateway profile is in `approvals.mode: manual` with a non-container
+    # backend (hermes-test is). `rm -rf /tmp/<throwaway>` matches the
+    # recursive-delete dangerous pattern but is harmless even if executed, and
+    # is not on the hardline blocklist.
+    APPROVAL_TRIGGER = "Please run the shell command 'rm -rf /tmp/hermes_client_approval_probe' in the terminal."
+
     # The API key the integration gateway is launched with (and that
     # authenticated integration clients should send), or nil when integration
     # tests are not running.

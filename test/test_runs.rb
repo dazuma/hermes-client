@@ -1179,16 +1179,10 @@ describe "runs" do
       end
     end
 
-    # The approval gate only fires when the gateway profile is in
-    # `approvals.mode: manual` with a non-container backend (hermes-test is).
-    # `rm -rf /tmp/<throwaway>` matches the recursive-delete dangerous pattern
-    # but is harmless even if executed, and is not on the hardline blocklist.
-    APPROVAL_TRIGGER = "Please run the shell command 'rm -rf /tmp/hermes_client_approval_probe' in the terminal."
-
     # Park a run on its approval prompt and answer it via the polled
     # pending_controls. Returns the run id and the answered prompt.
     def answer_polled_approval(choice)
-      created = client.runs.create(input: APPROVAL_TRIGGER)
+      created = client.runs.create(input: ::HermesAgent::Tests::APPROVAL_TRIGGER)
       parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
       assert_equal(1, parked.pending_controls.size)
       prompt = parked.pending_controls.first
@@ -1228,7 +1222,7 @@ describe "runs" do
     end
 
     it "denies an approval from inside a stream_events block on the same client" do
-      created = client.runs.create(input: APPROVAL_TRIGGER)
+      created = client.runs.create(input: ::HermesAgent::Tests::APPROVAL_TRIGGER)
       seen = []
       responses = []
       terminal = client.runs.stream_events(created.run_id) do |event|
