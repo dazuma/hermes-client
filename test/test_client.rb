@@ -53,6 +53,22 @@ describe ::HermesAgent::Client do
     assert_equal("https://block.test", client.config.base_url)
   end
 
+  it "defaults max_retries to the configuration default" do
+    assert_equal(::HermesAgent::Client::Configuration::DEFAULT_MAX_RETRIES,
+                 ::HermesAgent::Client.new.config.max_retries)
+  end
+
+  it "sets max_retries from a keyword argument" do
+    assert_equal(0, ::HermesAgent::Client.new(max_retries: 0).config.max_retries)
+  end
+
+  it "sets max_retries from the configuration block" do
+    client = ::HermesAgent::Client.new do |config|
+      config.max_retries = 4
+    end
+    assert_equal(4, client.config.max_retries)
+  end
+
   it "exposes a health resource" do
     client = ::HermesAgent::Client.new
     assert_instance_of(::HermesAgent::Client::Resources::Health, client.health)

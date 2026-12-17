@@ -193,6 +193,19 @@ module HermesAgent
       def code
         error&.[]("code")
       end
+
+      ##
+      # The `Retry-After` response header, parsed as a number of seconds: how
+      # long the server asks the client to wait before repeating the request.
+      # The server sends it on `429` and on most `503` responses. `nil` when the
+      # header is absent or is not a non-negative number of seconds (an
+      # HTTP-date value, which the server does not send, also yields `nil`).
+      # @return [Float, nil]
+      #
+      def retry_after
+        value = headers["retry-after"].to_s.strip
+        Float(value) if value.match?(/\A\d+(\.\d+)?\z/)
+      end
     end
 
     ##
