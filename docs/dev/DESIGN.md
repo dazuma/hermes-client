@@ -91,7 +91,8 @@ lib/hermes_agent/client/
   the escape hatch for anything unmapped (and `#[]` for raw key access).
 - Field readers are best-effort and may change pre-1.0. The raw hash is the
   source of truth.
-- List endpoints return Ruby `Array`s of wrapper objects.
+- Unpaged list endpoints return Ruby `Array`s of wrapper objects. Endpoints the
+  server pages return a `Page` instead (see Paged lists).
 - A few readers are sourced from **response headers**, not the JSON body: the
   `Entities::SessionHeaders` mixin (included by `ChatCompletion` and `Response`)
   adds `#session_id` / `#session_key` from the session-continuity headers. They
@@ -105,6 +106,78 @@ lib/hermes_agent/client/
   its `#session_id` is a **body** field. `Run` takes only a `session_key:`
   constructor kwarg, filled from the echoed `X-Hermes-Session-Key` on
   `runs.create`; a Run from `get` or `stop` has a `nil` `session_key`.
+
+### Paged lists
+
+Most lists the server returns are never paged (models, skills, toolsets, jobs),
+and they stay plain `Array`s. Two lists are paged, with different wire idioms
+([`hermes-api-server.md`](hermes-api-server.md) → Sessions › List and
+Messages): the sessions list (`limit` / `offset` / `has_more`) and a session's
+transcript (`limit` / `offset` / `order`, `pagination.returned`). Both, and any
+paged list wrapped later, follow this convention.
+
+**A call fetches one page.** The list method makes exactly one request and
+returns a **`HermesAgent::Client::Page`**: one generic class, not an `Entity`
+(it holds a hook back to its resource to fetch further pages, which entities
+never do). A `Page`:
+
+- wraps each row in the resource's entity class and includes `Enumerable` over
+  **this page's** rows (`#each`, `#map`, `#to_a`, …);
+- keeps the raw body for `#to_h` / `#[]`, and exposes the raw paging fields as
+  readers: `#limit` and `#offset` always, `#has_more` on the sessions list
+  (documented as **unreliable**, see below), `#order` and `#returned` on the
+  transcript;
+- answers **`#more?`** by the client's own rule, never the server's `has_more`:
+  `false` when the page holds fewer than `limit` rows (the window was short, so
+  this is certainly the last page), otherwise `true`;
+- returns the next page from **`#next_page`** (`offset + limit`, same `limit`
+  and filters), or `nil` when `#more?` is `false`;
+- walks every row from this page onward with **`#auto_paging_each`** (the name
+  the OpenAI and Stripe Ruby SDKs use). It reuses this page's `limit` and
+  filters, **dedupes rows by `id`**, and also stops when a page yields no row it
+  hasn't already seen. Without a block it returns a lazy `Enumerator`.
+
+There is no separate `client.sessions.each`-style entry point: the one path is
+`list` → `Page` → `auto_paging_each`, so every method maps to one request unless
+the caller asks to walk.
+
+**Explicit parameters, client-owned defaults.** The client always sends `limit`
+(and `order` on the transcript), so the server's own defaults never show
+through. In particular the transcript's default order flips with whether
+`limit` is sent (absent → latest 500, present → oldest), which the client hides.
+Defaults: sessions list **`limit: 50`** (the server's default); transcript
+**`limit: 500`** (the server's maximum, so most transcripts are one page) and
+**`order: :oldest`**.
+
+**Why not trust `has_more`.** The sessions list takes its `limit`/`offset`
+window over all matching rows, pinned ones included, then appends every other
+pinned session after the window on **every** page; its `has_more` counts only
+the unpinned rows, so a pinned row inside the window makes it a false negative.
+A client can't tell an in-window pinned row from an appended one, so the only
+certain end signal is a page shorter than `limit`; the "no unseen rows" stop in
+`auto_paging_each` keeps a page padded to `limit` by pinned rows from looping
+forever. The transcript has no `has_more` at all; its end is also `returned <
+limit`, so one rule serves both.
+
+**Transcript direction.** A single transcript page may use `order: :latest` (the
+"last N messages" view), and `#next_page` from it moves to older messages. But
+`#auto_paging_each` on a `:latest` page raises `ArgumentError`: a full walk is
+oldest-first, which is stable because new messages arrive at the end the walk
+hasn't reached, whereas under `:latest` every new message shifts the offsets.
+
+**Documented limits** (YARD on `auto_paging_each`):
+
+- If `limit` or more pinned sessions sit next to each other in last-activity
+  order, a sessions walk can stop early (the window holds only rows already
+  seen).
+- A sessions walk is a **best-effort snapshot**. The list is ordered by last
+  activity, so a session that gets a turn mid-walk jumps to the front: dedupe
+  absorbs the repeat, but a session can be skipped. The server offers no cursor
+  or snapshot, so the client cannot prevent this.
+
+Resource method names and filter keywords (e.g. the sessions list's `source:`
+and `include_children:`, and the transcript method) belong to the sessions
+resource design.
 
 ### Naming: resource accessors
 
