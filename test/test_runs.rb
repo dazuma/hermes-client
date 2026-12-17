@@ -1174,22 +1174,83 @@ describe "runs" do
     # but is harmless even if executed, and is not on the hardline blocklist.
     APPROVAL_TRIGGER = "Please run the shell command 'rm -rf /tmp/hermes_client_approval_probe' in the terminal."
 
-    it "denies a parked approval, and the run still completes" do
+    # Park a run on its approval prompt and answer it via the polled
+    # pending_controls. Returns the run id and the answered prompt.
+    def answer_polled_approval(choice)
       created = client.runs.create(input: APPROVAL_TRIGGER)
       parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
-      assert_equal("waiting_for_approval", parked.status)
+      assert_equal(1, parked.pending_controls.size)
+      prompt = parked.pending_controls.first
+      assert_equal(true, prompt.approval?)
+      assert_includes(prompt.command, "rm -rf /tmp/hermes_client_approval_probe")
+      assert_includes(prompt.choices, choice)
 
-      resp = client.runs.respond_approval(created.run_id, choice: "deny")
-      assert_instance_of(::HermesAgent::Client::Entities::RunApprovalResponse, resp)
-      assert_equal("hermes.run.approval_response", resp.object)
-      assert_equal(created.run_id, resp.run_id)
-      assert_equal("deny", resp.choice)
-      assert_operator(resp.resolved, :>=, 1)
+      resp = client.runs.respond_approval(created.run_id, prompt, choice: choice)
+      assert_equal(true, resp.resolved?)
+      assert_equal([created.run_id, prompt.prompt_id], [resp.run_id, resp.prompt_id])
+      [created.run_id, prompt]
+    end
 
-      # Deny is not a failure: the agent aborts the command but the run resolves
-      # to completed.
-      run = poll_until_terminal(created.run_id)
+    # Check an answered run completes and its events show the prompt settling.
+    # Returns the run's events (replayed from the start).
+    def assert_prompt_settled(run_id, prompt)
+      run = poll_until_terminal(run_id)
       assert_equal("completed", run.status)
+      assert_equal([], run.pending_controls)
+
+      events = client.runs.stream_events(run_id).to_a
+      request = events.find { |event| event.event == "approval.request" }
+      assert_equal(prompt.prompt_id, request.prompt.prompt_id)
+      settled = events.find { |event| event.event == "approval.settled" }
+      refute_nil(settled, "expected an approval.settled event")
+      assert_equal([prompt.prompt_id, prompt.execution_generation], [settled.prompt_id, settled.execution_generation])
+      events
+    end
+
+    it "denies a parked approval from pending_controls, and the run still completes" do
+      events = assert_prompt_settled(*answer_polled_approval("deny"))
+      # Deny is not a failure: the tool reports an error result, but the run
+      # resolves to completed.
+      tool_done = events.find { |event| event.event == "tool.completed" }
+      assert_equal(true, tool_done.error?)
+    end
+
+    it "denies an approval from inside a stream_events block on the same client" do
+      created = client.runs.create(input: APPROVAL_TRIGGER)
+      seen = []
+      responses = []
+      terminal = client.runs.stream_events(created.run_id) do |event|
+        seen << event.event
+        prompt = event.prompt
+        responses << client.runs.respond_approval(created.run_id, prompt, choice: "deny") if prompt&.approval?
+      end
+      assert_equal(1, responses.size)
+      assert_equal(true, responses.first.resolved?)
+      assert_operator(seen.index("approval.settled"), :>, seen.index("approval.request"))
+      assert_equal("run.completed", terminal.event)
+    end
+
+    it "steers a running run, which reports a run.steered event" do
+      # The sleep holds the run in `running` for a bounded window at near-zero
+      # token cost, so the steer lands mid-run.
+      created = client.runs.create(
+        input: "Please run the shell command 'sleep 10' in the terminal, then tell me it finished."
+      )
+      poll_until(created.run_id) { |run| run.status == "running" }
+      assert_equal(true, client.runs.steer(created.run_id, "Keep your final reply to one short sentence."))
+
+      events = []
+      terminal = client.runs.stream_events(created.run_id) { |event| events << event }
+      steered = events.find { |event| event.event == "run.steered" }
+      refute_nil(steered, "expected a run.steered event")
+      assert_equal(true, steered.accepted?)
+      assert_equal("run.completed", terminal.event)
+
+      # A finished run no longer accepts steer input.
+      error = assert_raises(::HermesAgent::Client::ConflictError) do
+        client.runs.steer(created.run_id, "Too late.")
+      end
+      assert_equal("run_not_accepting_steer", error.code)
     end
 
     # Approving actually EXECUTES the gated command, so this is opt-in: a tester
@@ -1197,17 +1258,9 @@ describe "runs" do
     # mutation, unlike `always`/`session`) against a throwaway /tmp path.
     if ENV["HERMES_CLIENT_INTEGRATION_APPROVE"]
       it "approves a parked approval with once, and the run completes" do
-        created = client.runs.create(input: APPROVAL_TRIGGER)
-        parked = poll_until(created.run_id) { |run| run.status == "waiting_for_approval" }
-        assert_equal("waiting_for_approval", parked.status)
-
-        resp = client.runs.respond_approval(created.run_id, choice: "once")
-        assert_instance_of(::HermesAgent::Client::Entities::RunApprovalResponse, resp)
-        assert_equal("once", resp.choice)
-        assert_operator(resp.resolved, :>=, 1)
-
-        run = poll_until_terminal(created.run_id)
-        assert_equal("completed", run.status)
+        events = assert_prompt_settled(*answer_polled_approval("once"))
+        tool_done = events.find { |event| event.event == "tool.completed" }
+        assert_equal(false, tool_done.error?)
       end
     end
   end
