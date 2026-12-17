@@ -324,17 +324,26 @@ module HermesAgent
       #
       class RunEvent < Entity
         ##
+        # The `event` types that end a run.
+        #
+        # @private
+        TERMINAL_EVENTS = ["run.completed", "run.cancelled", "run.failed", "run.interrupted"].freeze
+
+        ##
         # The terminal lifecycle event of a streamed run: the last event whose
-        # {#event} type is a `run.*` frame (`run.completed`, `run.cancelled`, or
-        # `run.failed`). Returns `nil` if the stream closed without one (e.g. it
-        # was cut short). Used as the aggregated {Stream#result} of
-        # {Resources::Runs#stream_events}.
+        # {#event} type is `run.completed`, `run.cancelled`, `run.failed`, or
+        # `run.interrupted`. Other `run.*` events (`run.steered`, `run.queued`)
+        # are not terminal. Used as the aggregated {Stream#result} of
+        # {Resources::Runs#stream_events}, so it means the terminal event seen
+        # *in this stream*. Returns `nil` if there is none, which happens when
+        # the stream was cut short, or when it resumed after the terminal
+        # event's {#seq}.
         #
         # @param events [Array<RunEvent>] The streamed events, in order.
         # @return [RunEvent, nil]
         #
         def self.terminal(events)
-          events.reverse_each.find { |event| event.event&.start_with?("run.") }
+          events.reverse_each.find { |event| TERMINAL_EVENTS.include?(event.event) }
         end
 
         ##

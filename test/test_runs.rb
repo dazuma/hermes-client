@@ -537,6 +537,30 @@ describe ::HermesAgent::Client::Entities::RunEvent do
       events = [::HermesAgent::Client::Entities::RunEvent.new("event" => "message.delta", "delta" => "Hi")]
       assert_nil(::HermesAgent::Client::Entities::RunEvent.terminal(events))
     end
+
+    it "does not treat run.steered or run.queued as terminal" do
+      events = [
+        ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.queued", "message" => "Queued"),
+        ::HermesAgent::Client::Entities::RunEvent.new("event" => "message.delta", "delta" => "Hi"),
+        ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.steered", "accepted" => true),
+      ]
+      assert_nil(::HermesAgent::Client::Entities::RunEvent.terminal(events))
+    end
+
+    it "returns a run.interrupted event" do
+      events = [
+        ::HermesAgent::Client::Entities::RunEvent.new("event" => "message.delta", "delta" => "Hi"),
+        ::HermesAgent::Client::Entities::RunEvent.new("event" => "run.interrupted", "error" => "shutdown"),
+      ]
+      assert_equal("run.interrupted", ::HermesAgent::Client::Entities::RunEvent.terminal(events).event)
+    end
+
+    it "returns each terminal type" do
+      ["run.completed", "run.cancelled", "run.failed", "run.interrupted"].each do |name|
+        events = [::HermesAgent::Client::Entities::RunEvent.new("event" => name)]
+        assert_equal(name, ::HermesAgent::Client::Entities::RunEvent.terminal(events)&.event)
+      end
+    end
   end
 end
 
