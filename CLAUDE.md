@@ -7,14 +7,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This gem is under active development (pre-1.0). It is **complete for Hermes
 v0.23**, the minimum supported server (verified against v0.23.6). All planned
 resources are implemented: `health`, `capabilities`, `models`, `chat`,
-`responses`, `runs`, and `jobs`, with streaming where the server offers it.
+`responses`, `runs`, `jobs`, `skills`, and `toolsets`, with streaming where the server offers it.
 They include the v0.23 additions: run controls (approval, clarify, steer,
 resolve-unknown), run event-stream resume, `Idempotency-Key` on the chat,
 Responses, and runs creates (streaming included), and automatic retry. Tooling, packaging, and CI are set
 up.
 
-The new v0.23 resource groups (`/api/sessions*`, `/v1/skills`,
-`/v1/toolsets`, `/api/model/options`, `/v1/room-members/*`) are not wrapped
+The new v0.23 resource groups (`/api/sessions*`,
+`/api/model/options`, `/v1/room-members/*`) are not wrapped
 yet.
 
 **Read [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) first.** It specifies the

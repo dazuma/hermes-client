@@ -14,6 +14,8 @@ require "hermes_agent/client/resources/jobs"
 require "hermes_agent/client/resources/models"
 require "hermes_agent/client/resources/responses"
 require "hermes_agent/client/resources/runs"
+require "hermes_agent/client/resources/skills"
+require "hermes_agent/client/resources/toolsets"
 
 ##
 # Classes related to the Hermes agent
@@ -136,6 +138,22 @@ module HermesAgent
     #
     def runs
       @runs ||= Resources::Runs.new(@transport)
+    end
+
+    ##
+    # The skills resource (the inventory of skills the agent can load).
+    # @return [Resources::Skills]
+    #
+    def skills
+      @skills ||= Resources::Skills.new(@transport)
+    end
+
+    ##
+    # The toolsets resource (the inventory of the agent's toolsets).
+    # @return [Resources::Toolsets]
+    #
+    def toolsets
+      @toolsets ||= Resources::Toolsets.new(@transport)
     end
   end
 end
