@@ -3,6 +3,7 @@
 require "uri"
 
 require "hermes_agent/client/entities/session"
+require "hermes_agent/client/entities/session_chat"
 require "hermes_agent/client/entities/transcript_message"
 require "hermes_agent/client/page"
 
@@ -13,10 +14,10 @@ module HermesAgent
       # The sessions resource: the gateway's stored conversations
       # (`/api/sessions`). Every turn from every surface lands in one session;
       # this resource lists, creates, reads, updates and deletes them, reads
-      # their transcripts, and forks them.
+      # their transcripts, forks them, and runs chat turns on them.
       #
-      # Note this resource lives under `/api/sessions`, **not** `/v1`. None of
-      # these calls makes an LLM call.
+      # Note this resource lives under `/api/sessions`, **not** `/v1`. Only
+      # {#chat} makes an LLM call.
       #
       # The session model lock (`POST /api/sessions/{id}/model`) is not
       # wrapped; `create`'s `model:` / `provider:` keywords set the same
@@ -308,6 +309,79 @@ module HermesAgent
           body = {id: new_id, title: title}.compact
           body.merge!(extra)
           Entities::Session.new(@transport.post("#{session_path(id)}/fork", body).body["session"])
+        end
+
+        ##
+        # Run one agent turn on an existing session (`POST
+        # /api/sessions/{id}/chat`), and wait for the result. **This makes an
+        # LLM call.** The session is never created on demand: an unknown id
+        # raises {NotFoundError}. The turn's context is loaded from the
+        # session's transcript, and the turn is appended to it.
+        #
+        # **{Entities::SessionChatCompletion#status} is the only failure
+        # signal.** A failed, partial or cancelled turn still comes back as a
+        # success, with no error field, so nothing raises: check
+        # {Entities::SessionChatCompletion#completed?}. The result's
+        # {Entities::SessionChatCompletion#session_id} can differ from `id`
+        # when the server compressed the conversation mid-turn; send later
+        # turns to the returned id.
+        #
+        # **No approval hook.** This route exposes no run id, so a command the
+        # server gates for approval cannot be answered: the turn parks until
+        # the approval timeout and fails closed.
+        #
+        # **Not idempotent.** The server ignores `Idempotency-Key`, so a repeat
+        # call runs a second turn. This is a POST without an idempotency key,
+        # so it is retried only on `429` / `503` responses, never after a lost
+        # connection.
+        #
+        # **Don't mix with a Responses conversation.** Context comes from the
+        # session's transcript, but a Responses turn chained onto the same
+        # session ({Resources::Responses#create} with `previous_response_id:`
+        # or `conversation:`, or a {Conversation}) reads the response store
+        # instead. Both write to the session, yet each sees a different
+        # history, so drive one session through one surface.
+        #
+        # @param id [String] The session id.
+        # @param message [String, Array<Hash>] The user message: a string, or
+        #     an array of chat-completions content parts (for inline images).
+        # @param instructions [String, nil] A system message for **this turn
+        #     only** (sent as wire `system_message`); it is not stored, and the
+        #     session's own system prompt (from {#create}) still applies.
+        #     Omitted when `nil`.
+        # @param author [Hash, nil] Who sent the turn, labelling it for the
+        #     agent's memory attribution; passed through as-is. Omitted when
+        #     `nil`.
+        # @param model [String, nil] A model for this turn. A confirmed session
+        #     model lock wins over it. Omitted when `nil`.
+        # @param provider [String, nil] A provider for this turn. A confirmed
+        #     session model lock wins over it. Omitted when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options, passed
+        #     through verbatim. Omitted when `nil`.
+        # @param extra [Hash] Additional request-body fields merged in as-is
+        #     (for example `require_model_lock`).
+        # @return [Entities::SessionChatCompletion] The turn's result.
+        # @raise [NotFoundError] If no such session exists (`404
+        #     session_not_found`).
+        # @raise [ConflictError] If the session has a non-API source, such as
+        #     `"cli"` or `"telegram"` (`409 permission_denied`); no model call
+        #     is made.
+        # @raise [BadRequestError] On invalid input (`400`): a missing or
+        #     empty message (`missing_message`), a non-string `instructions`
+        #     (`invalid_system_message`), or a non-Hash `author`
+        #     (`invalid_author`).
+        # @raise [RateLimitError] If the gateway is at its concurrency cap
+        #     (`429`), after retries.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def chat(id, message:, instructions: nil, author: nil, model: nil, provider: nil, model_options: nil,
+                 **extra)
+          body = {
+            message: message, system_message: instructions, author: author,
+            model: model, provider: provider, model_options: model_options
+          }.compact
+          body.merge!(extra)
+          Entities::SessionChatCompletion.new(@transport.post("#{session_path(id)}/chat", body).body)
         end
 
         private

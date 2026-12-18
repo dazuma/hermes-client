@@ -48,6 +48,11 @@ module HermesAgent
         ##
         # Create a response.
         #
+        # **Don't mix with session chat.** A chained turn reads its context
+        # from the response store, not from the session's transcript that
+        # {Resources::Sessions#chat} reads, so driving one session through both
+        # gives each a different history.
+        #
         # @param input [String, Array<Hash>] The input: a plain string, or an
         #     array of input items (which may include `input_image` parts for
         #     inline images).
@@ -235,6 +240,11 @@ module HermesAgent
         # conversation; pass `previous_response_id:` to resume a client-side
         # thread from a known id. `name:` and `previous_response_id:` are
         # mutually exclusive (they select different chaining mechanisms).
+        #
+        # **Don't mix with session chat.** A conversation reads its context
+        # from the response store, not from the session's transcript that
+        # {Resources::Sessions#chat} reads, so driving one session through both
+        # gives each a different history.
         #
         # @param name [String, nil] A stable conversation name for server-side
         #     chaining. Mutually exclusive with `previous_response_id`.
