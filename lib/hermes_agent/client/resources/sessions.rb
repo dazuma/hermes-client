@@ -392,11 +392,13 @@ module HermesAgent
         # it.
         #
         # Every event is an {Entities::SessionChatEvent}; read its
-        # {Entities::SessionChatEvent#event} name: `run.started`,
-        # `message.started`, `assistant.delta` (text deltas), `tool.started`
-        # / `tool.completed` / `tool.failed`, `approval.request`,
-        # `assistant.completed` (the final text), then `run.completed`,
-        # `run.failed` or `run.cancelled`, and always a closing `done`.
+        # {Entities::SessionChatEvent#event} name. A typical turn sends
+        # `run.started`, `message.started`, `assistant.delta` (text deltas),
+        # `tool.started` / `tool.completed` / `tool.failed`,
+        # `approval.request`, `assistant.completed` (the final text), then
+        # `run.completed`, `run.failed` or `run.cancelled` (or an `error`
+        # in their place), and always a closing `done`. Others can appear;
+        # see {Entities::SessionChatEvent} for the full list.
         #
         # With a block, each event is yielded as it arrives and the turn's
         # {Entities::SessionChatCompletion} is returned once the stream

@@ -530,6 +530,20 @@ describe "Resources::Sessions#stream_chat approvals" do
     assert_equal(true, result.completed?)
     assert_equal("done", result.text)
   end
+
+  it "raises NotFoundError for an unknown session before yielding any event" do
+    stub_request(:post, "https://example.test/api/sessions/nope/chat/stream").to_return(
+      status: 404, body: '{"error":{"message":"Session not found","code":"session_not_found"}}',
+      headers: {"Content-Type" => "application/json"}
+    )
+    client = ::HermesAgent::Client.new(base_url: "https://example.test")
+    events = []
+    error = assert_raises(::HermesAgent::Client::NotFoundError) do
+      client.sessions.stream_chat("nope", message: "go") { |event| events << event }
+    end
+    assert_equal("session_not_found", error.code)
+    assert_empty(events)
+  end
 end
 
 describe "session chat" do
