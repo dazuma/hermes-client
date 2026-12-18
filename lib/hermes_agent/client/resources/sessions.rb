@@ -241,7 +241,8 @@ module HermesAgent
         #
         # @param id [String] The session id.
         # @param limit [Integer] The page size (default 500, the server's
-        #     maximum). Invalid values raise `400 invalid_pagination`.
+        #     maximum; larger values are clamped to 500). A negative or
+        #     non-integer value raises `400 invalid_pagination`.
         # @param offset [Integer] The number of rows to skip, counted from the
         #     end `order` picks (default 0).
         # @param order [Symbol, String] `:oldest` (the default) or `:latest`.
