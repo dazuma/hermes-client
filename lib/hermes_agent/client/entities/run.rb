@@ -39,9 +39,10 @@ module HermesAgent
 
       ##
       # The model routing a run resolved to ({Run#runtime},
-      # {RunEvent#runtime}). Named `RunRuntime` because {Runtime} is the
-      # unrelated execution-model entity of {Capabilities}. Each field is an
-      # empty string (`""`) when the server did not set it.
+      # {RunEvent#runtime}), also reported by session chat
+      # ({SessionChatCompletion#runtime}). Named `RunRuntime` because
+      # {Runtime} is the unrelated execution-model entity of {Capabilities}.
+      # Each field is an empty string (`""`) when the server did not set it.
       #
       class RunRuntime < Entity
         ##
