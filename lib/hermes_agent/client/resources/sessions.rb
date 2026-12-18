@@ -3,6 +3,7 @@
 require "uri"
 
 require "hermes_agent/client/entities/session"
+require "hermes_agent/client/entities/transcript_message"
 require "hermes_agent/client/page"
 
 module HermesAgent
@@ -11,7 +12,8 @@ module HermesAgent
       ##
       # The sessions resource: the gateway's stored conversations
       # (`/api/sessions`). Every turn from every surface lands in one session;
-      # this resource lists, creates, reads, updates and deletes them.
+      # this resource lists, creates, reads, updates and deletes them, reads
+      # their transcripts, and forks them.
       #
       # Note this resource lives under `/api/sessions`, **not** `/v1`. None of
       # these calls makes an LLM call.
@@ -211,6 +213,101 @@ module HermesAgent
         #
         def delete(id)
           @transport.delete(session_path(id))["deleted"] == true
+        end
+
+        ##
+        # Read one page of a session's transcript (`GET
+        # /api/sessions/{id}/messages`). Makes exactly one request and returns
+        # one {Page}; use {Page#next_page} or {Page#auto_paging_each} to go
+        # further. Most transcripts fit the default 500-row page.
+        #
+        # **Rows in a page are always chronological** (oldest first). `order`
+        # only picks which end of the transcript `offset` counts from:
+        # `:oldest` pages forward from the start, `:latest` reads the "last N
+        # messages" (and {Page#next_page} from it moves to older ones). A full
+        # walk with {Page#auto_paging_each} must start from an `:oldest` page;
+        # on a `:latest` page it raises `ArgumentError`.
+        #
+        # Rows are {Entities::TranscriptMessage}s. Their ids are not contiguous,
+        # roles include `"session_meta"` (with `nil` content) and may grow, and
+        # {Entities::TranscriptMessage#display_kind} is unreliable for finding
+        # user turns. A fork holds its own copy of its parent's transcript;
+        # the transcript of a compressed conversation spans its ancestors, so
+        # rows can carry another session's id.
+        #
+        # The client always sends `limit`, `offset` and `order`, so the
+        # server's own defaults (whose order flips with whether `limit` is
+        # sent) never apply.
+        #
+        # @param id [String] The session id.
+        # @param limit [Integer] The page size (default 500, the server's
+        #     maximum; larger values are clamped to 500). A negative or
+        #     non-integer value raises `400 invalid_pagination`.
+        # @param offset [Integer] The number of rows to skip, counted from the
+        #     end `order` picks (default 0).
+        # @param order [Symbol, String] `:oldest` (the default) or `:latest`.
+        #     Not checked by the client: another value raises the server's
+        #     `400 invalid_pagination`.
+        # @param include_compacted [Boolean, nil] Whether to include rows
+        #     compacted away by context compression. Omitted when `nil`.
+        # @return [Page<Entities::TranscriptMessage>] One page of the
+        #     transcript, with {Page#order} and {Page#returned}.
+        # @raise [NotFoundError] If no such session exists (`404
+        #     session_not_found`).
+        # @raise [BadRequestError] On an invalid `limit`, `offset` or `order`
+        #     (`400 invalid_pagination`).
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def transcript(id, limit: 500, offset: 0, order: :oldest, include_compacted: nil)
+          params = {limit: limit, offset: offset, order: order, include_compacted: include_compacted}.compact
+          body = @transport.get("#{session_path(id)}/messages?#{::URI.encode_www_form(params)}")
+          fetcher = ->(next_params) { transcript(id, **next_params) }
+          Page.new(body, entity_class: Entities::TranscriptMessage, params: params, fetcher: fetcher)
+        end
+
+        ##
+        # Fork a session (`POST /api/sessions/{id}/fork`): start a new child
+        # session from a copy of its transcript. The child records the source
+        # as its {Entities::Session#parent_session_id} and takes its model and
+        # system prompt; its transcript gets new message ids, its message and
+        # tool-call counts are copied, and its token and cost counters start
+        # at zero. **The source session ends**, with `end_reason:
+        # "branched"`. An ended session can be forked again, so a session can
+        # have several children; the server offers no way to list them.
+        #
+        # **A title conflict leaves a half-made fork:** the title is applied
+        # last, so {BadRequestError} (`400 invalid_title`) comes back after
+        # the untitled child already exists, with the transcript, and the
+        # source has ended. The error does not name the child.
+        #
+        # **A deleted session's id is retired for good:** forking onto one
+        # with `new_id:` fails with a bare `500` ({ServerError}, not retried);
+        # no child is made and the source is not ended.
+        #
+        # This is a POST without an idempotency key, so it is retried only on
+        # `429` / `503` responses, never after a lost connection.
+        #
+        # @param id [String] The source session's id.
+        # @param new_id [String, nil] The child's id (sent as wire `id`); the
+        #     server mints one when omitted. Omitted when `nil`.
+        # @param title [String, nil] The child's title, which must not be in
+        #     use by a live session. Defaults on the server to
+        #     `"<source title> #N"` (or `"fork #N"` for an untitled source).
+        #     Omitted when `nil`.
+        # @param extra [Hash] Additional request-body fields merged in as-is.
+        # @return [Entities::Session] The child session.
+        # @raise [NotFoundError] If no such source session exists.
+        # @raise [ConflictError] If `new_id` is in use (`409 session_exists`).
+        # @raise [BadRequestError] On invalid input (`400`): a bad id
+        #     (`invalid_session_id`) or a title already in use
+        #     (`invalid_title`, after the child is made; see above).
+        # @raise [ServerError] If `new_id` belonged to a deleted session.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def fork(id, new_id: nil, title: nil, **extra)
+          body = {id: new_id, title: title}.compact
+          body.merge!(extra)
+          Entities::Session.new(@transport.post("#{session_path(id)}/fork", body).body["session"])
         end
 
         private

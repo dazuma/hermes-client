@@ -14,8 +14,9 @@ resolve-unknown), run event-stream resume, `Idempotency-Key` on the chat,
 Responses, and runs creates (streaming included), and automatic retry. Tooling, packaging, and CI are set
 up.
 
-`client.sessions` (`/api/sessions*`) is partly implemented: CRUD and `list`
-are done; `transcript`, `fork` and session chat are pending. The remaining new
+`client.sessions` (`/api/sessions*`) is implemented except session chat: CRUD,
+`list`, `transcript` and `fork` are done; session chat (`chat` /
+`stream_chat`) is pending. The remaining new
 v0.23 resource group, `/v1/room-members/*`, is not wrapped yet.
 
 **Read [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) first.** It specifies the
