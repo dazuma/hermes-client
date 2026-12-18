@@ -116,6 +116,99 @@ describe ::HermesAgent::Client::Entities::Session do
   end
 end
 
+describe ::HermesAgent::Client::Entities::TranscriptMessage do
+  let(:user_row) do
+    {
+      "id" => 606, "session_id" => "wf-research-a", "role" => "user",
+      "content" => "Run the shell command date, then reply with just ok.",
+      "tool_call_id" => nil, "tool_calls" => nil, "tool_name" => nil,
+      "timestamp" => 1_797_529_951.046559, "token_count" => 12, "finish_reason" => nil,
+      "reasoning" => "thinking", "reasoning_content" => "deep thinking",
+      "display_kind" => "internal_notification"
+    }
+  end
+  let(:tool_calls) do
+    [
+      {
+        "id" => "toolu_015q", "call_id" => "toolu_015q", "response_item_id" => "fc_toolu_015q",
+        "type" => "function", "function" => {"name" => "terminal", "arguments" => "{\"command\": \"date\"}"}
+      },
+    ]
+  end
+  let(:call_row) do
+    {
+      "id" => 608, "session_id" => "wf-research-a", "role" => "assistant", "content" => "",
+      "finish_reason" => "tool_calls", "tool_calls" => tool_calls
+    }
+  end
+  let(:tool_row) do
+    {
+      "id" => 609, "role" => "tool", "tool_call_id" => "toolu_015q", "tool_name" => "terminal",
+      "content" => "{\"output\": \"Thu Dec 17\", \"exit_code\": 0, \"error\": null}"
+    }
+  end
+  let(:meta_row) { {"id" => 612, "role" => "session_meta", "content" => nil} }
+
+  def transcript_row(payload)
+    ::HermesAgent::Client::Entities::TranscriptMessage.new(payload)
+  end
+
+  it "reads every field of a user row" do
+    row = transcript_row(user_row)
+    assert_equal(606, row.id)
+    assert_equal("wf-research-a", row.session_id)
+    assert_equal("user", row.role)
+    assert_equal("Run the shell command date, then reply with just ok.", row.content)
+    assert_nil(row.tool_call_id)
+    assert_nil(row.tool_calls)
+    assert_nil(row.tool_name)
+    assert_in_delta(1_797_529_951.046559, row.timestamp)
+    assert_equal(12, row.token_count)
+    assert_nil(row.finish_reason)
+    assert_equal("thinking", row.reasoning)
+    assert_equal("deep thinking", row.reasoning_content)
+    assert_equal("internal_notification", row.display_kind)
+  end
+
+  it "reads a tool-call row's tool_calls raw" do
+    row = transcript_row(call_row)
+    assert_equal("assistant", row.role)
+    assert_equal("", row.content)
+    assert_equal("tool_calls", row.finish_reason)
+    assert_equal(tool_calls, row.tool_calls)
+    assert_instance_of(::Hash, row.tool_calls.first)
+    assert_equal("fc_toolu_015q", row.tool_calls.first["response_item_id"])
+  end
+
+  it "reads a tool row" do
+    row = transcript_row(tool_row)
+    assert_equal("tool", row.role)
+    assert_equal("toolu_015q", row.tool_call_id)
+    assert_equal("terminal", row.tool_name)
+    assert_equal(tool_row["content"], row.content)
+  end
+
+  it "reads a session_meta row with nil content" do
+    row = transcript_row(meta_row)
+    assert_equal(612, row.id)
+    assert_equal("session_meta", row.role)
+    assert_nil(row.content)
+  end
+
+  it "returns nil for every field when absent" do
+    empty = transcript_row({})
+    [:id, :session_id, :role, :content, :tool_call_id, :tool_calls, :tool_name, :timestamp,
+     :token_count, :finish_reason, :reasoning, :reasoning_content, :display_kind].each do |reader|
+      assert_nil(empty.public_send(reader), "expected #{reader} to be nil")
+    end
+  end
+
+  it "has no role predicates" do
+    refute_respond_to(transcript_row(user_row), :user?)
+    refute_respond_to(transcript_row(user_row), :assistant?)
+  end
+end
+
 describe ::HermesAgent::Client::Resources::Sessions do
   let(:session_payload) { {"id" => "s1", "title" => "One", "pinned" => false} }
   let(:envelope) { {"object" => "hermes.session", "session" => session_payload} }
@@ -293,6 +386,126 @@ describe ::HermesAgent::Client::Resources::Sessions do
       assert_equal(true, sessions(deleted).delete("s1"))
     end
   end
+
+  describe "#transcript" do
+    let(:transcript_body) do
+      {
+        "object" => "list", "session_id" => "s1",
+        "data" => [
+          {"id" => 606, "role" => "user", "content" => "hi"},
+          {"id" => 611, "role" => "assistant", "content" => "ok"},
+        ],
+        "pagination" => {"limit" => 500, "offset" => 0, "order" => "oldest", "returned" => 2}
+      }
+    end
+    let(:transcript_transport) { ::HermesAgent::Tests::FakeTransport.new(transcript_body) }
+
+    it "sends the default limit, offset and order" do
+      sessions(transcript_transport).transcript("s1")
+      assert_equal("/api/sessions/s1/messages?limit=500&offset=0&order=oldest", transcript_transport.requested_path)
+    end
+
+    it "sends a given limit, offset and order" do
+      sessions(transcript_transport).transcript("s1", limit: 2, offset: 4, order: :latest)
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=4&order=latest", transcript_transport.requested_path)
+    end
+
+    it "passes order through unvalidated, as a string too" do
+      sessions(transcript_transport).transcript("s1", order: "sideways")
+      assert_equal("/api/sessions/s1/messages?limit=500&offset=0&order=sideways",
+                   transcript_transport.requested_path)
+    end
+
+    it "sends include_compacted when given and omits it when nil" do
+      sessions(transcript_transport).transcript("s1", include_compacted: true)
+      assert_equal("/api/sessions/s1/messages?limit=500&offset=0&order=oldest&include_compacted=true",
+                   transcript_transport.requested_path)
+      sessions(transcript_transport).transcript("s1", include_compacted: false)
+      assert_equal("/api/sessions/s1/messages?limit=500&offset=0&order=oldest&include_compacted=false",
+                   transcript_transport.requested_path)
+    end
+
+    it "percent-encodes the id" do
+      sessions(transcript_transport).transcript("a?b#c")
+      assert_equal("/api/sessions/a%3Fb%23c/messages?limit=500&offset=0&order=oldest",
+                   transcript_transport.requested_path)
+    end
+
+    it "returns a Page of TranscriptMessage rows with the pagination fields" do
+      page = sessions(transcript_transport).transcript("s1")
+      assert_instance_of(::HermesAgent::Client::Page, page)
+      assert(page.all? { |row| row.is_a?(::HermesAgent::Client::Entities::TranscriptMessage) })
+      assert_equal([606, 611], page.map(&:id))
+      assert_equal(500, page.limit)
+      assert_equal(0, page.offset)
+      assert_equal("oldest", page.order)
+      assert_equal(2, page.returned)
+      assert_equal("s1", page["session_id"])
+      assert_equal(false, page.more?)
+    end
+
+    it "fetches the next page with the same limit, order and include_compacted" do
+      full = {
+        "object" => "list", "data" => [{"id" => 1}, {"id" => 2}],
+        "pagination" => {"limit" => 2, "offset" => 0, "order" => "latest", "returned" => 2}
+      }
+      paging = ::HermesAgent::Tests::FakeTransport.new(full)
+      page = sessions(paging).transcript("s1", limit: 2, order: :latest, include_compacted: true)
+      page.next_page
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=2&order=latest&include_compacted=true",
+                   paging.requested_path)
+    end
+
+    it "refuses auto_paging_each on a latest-order page" do
+      page = sessions(transcript_transport).transcript("s1", order: :latest)
+      assert_raises(::ArgumentError) { page.auto_paging_each.to_a }
+    end
+
+    it "refuses auto_paging_each on a latest-order page even if the server echoes no order" do
+      body = {"object" => "list", "data" => [], "pagination" => {"limit" => 500, "offset" => 0, "returned" => 0}}
+      page = sessions(::HermesAgent::Tests::FakeTransport.new(body)).transcript("s1", order: "latest")
+      assert_raises(::ArgumentError) { page.auto_paging_each.to_a }
+    end
+  end
+
+  describe "#fork" do
+    let(:child_envelope) do
+      {"object" => "hermes.session", "session" => {"id" => "child", "parent_session_id" => "s1"}}
+    end
+    let(:fork_transport) { ::HermesAgent::Tests::FakeTransport.new(child_envelope) }
+
+    it "posts to /api/sessions/{id}/fork" do
+      sessions(fork_transport).fork("s1")
+      assert_equal("/api/sessions/s1/fork", fork_transport.requested_path)
+    end
+
+    it "percent-encodes the source id" do
+      sessions(fork_transport).fork("a b?c")
+      assert_equal("/api/sessions/a%20b%3Fc/fork", fork_transport.requested_path)
+    end
+
+    it "sends an empty object when no keywords are given" do
+      sessions(fork_transport).fork("s1")
+      assert_equal({}, fork_transport.requested_body)
+    end
+
+    it "sends new_id as id, and title" do
+      sessions(fork_transport).fork("s1", new_id: "child", title: "Child")
+      assert_equal({id: "child", title: "Child"}, fork_transport.requested_body)
+    end
+
+    it "merges extra fields" do
+      sessions(fork_transport).fork("s1", title: "Child", color: "red")
+      assert_equal({title: "Child", color: "red"}, fork_transport.requested_body)
+    end
+
+    it "returns the child session, envelope unwrapped" do
+      child = sessions(fork_transport).fork("s1")
+      assert_instance_of(::HermesAgent::Client::Entities::Session, child)
+      assert_equal("child", child.id)
+      assert_equal("s1", child.parent_session_id)
+    end
+  end
 end
 
 describe "sessions" do
@@ -414,6 +627,58 @@ describe "sessions" do
         client.sessions.update(created.id, pinned: false)
       ensure
         cleanup(created.id)
+      end
+    end
+
+    # The file's one LLM turn: a cheap run with no tool call seeds a session's
+    # transcript, which is then read, paged and forked. Both the source and
+    # the child are deleted.
+    it "reads, pages and forks a transcript seeded by one run" do
+      id = "hermes-client-transcript-#{suffix}"
+      child_id = nil
+      client.sessions.create(id: id)
+      begin
+        run = client.runs.create(input: "Reply with just: ok", session_id: id)
+        terminal = client.runs.stream_events(run.run_id) { |_event| nil }
+        assert_equal("run.completed", terminal.event)
+
+        page = client.sessions.transcript(id)
+        assert_instance_of(::HermesAgent::Client::Page, page)
+        rows = page.to_a
+        assert(rows.all? { |row| row.is_a?(::HermesAgent::Client::Entities::TranscriptMessage) })
+        assert(rows.all? { |row| row.id.is_a?(::Integer) })
+        roles = rows.map(&:role)
+        assert_includes(roles, "user")
+        assert_includes(roles, "assistant")
+        assert_operator(roles.index("user"), :<, roles.rindex("assistant"))
+        assert_equal(rows.map(&:id).sort, rows.map(&:id))
+        assert_equal(false, page.more?)
+        assert_equal("oldest", page.order)
+
+        walked = client.sessions.transcript(id, limit: 1).auto_paging_each.to_a
+        assert_equal(rows.map(&:id), walked.map(&:id))
+
+        latest = client.sessions.transcript(id, limit: 1, order: :latest)
+        assert_equal([rows.last.id], latest.map(&:id))
+        assert_raises(::ArgumentError) { latest.auto_paging_each }
+
+        child = client.sessions.fork(id, title: "hermes-client fork #{suffix}")
+        child_id = child.id
+        assert_instance_of(::HermesAgent::Client::Entities::Session, child)
+        refute_equal(id, child.id)
+        assert_equal(id, child.parent_session_id)
+        assert_equal("hermes-client fork #{suffix}", child.title)
+
+        child_rows = client.sessions.transcript(child.id).to_a
+        assert_equal(rows.map { |row| [row.role, row.content] }, child_rows.map { |row| [row.role, row.content] })
+        assert_empty(child_rows.map(&:id) & rows.map(&:id))
+
+        source = client.sessions.get(id)
+        assert_equal(true, source.ended?)
+        assert_equal("branched", source.end_reason)
+      ensure
+        cleanup(child_id) if child_id
+        cleanup(id)
       end
     end
 
