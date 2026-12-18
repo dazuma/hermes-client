@@ -364,8 +364,10 @@ module HermesAgent
         # @raise [NotFoundError] If no such session exists (`404
         #     session_not_found`).
         # @raise [ConflictError] If the session has a non-API source, such as
-        #     `"cli"` or `"telegram"` (`409 permission_denied`); no model call
-        #     is made.
+        #     `"cli"` or `"telegram"` (`409 permission_denied`; no model call is
+        #     made), or on another refusal by the session authority (`409`).
+        # @raise [ServerError] If the gateway is draining or its storage is
+        #     unavailable (`503`), after retries.
         # @raise [BadRequestError] On invalid input (`400`): a missing or
         #     empty message (`missing_message`), a non-string `instructions`
         #     (`invalid_system_message`), or a non-Hash `author`
