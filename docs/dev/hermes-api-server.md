@@ -1485,8 +1485,10 @@ prompt, the model config.
 | `include_hidden` | Honored **only with `title`**. |
 
 - Ordered by last activity, newest first.
-- **No total count.** Hidden rows are excluded, and **archived rows can't be
-  listed at all** (not even with `title` + `include_hidden`).
+- **No total count.** Hidden rows are excluded, and **archived rows are never
+  matched by the window** (not even with `title` + `include_hidden`). But an
+  archived row that is also **pinned** is still appended by the pinned
+  back-fill below, so it shows on every page (observed live).
 - **Pinned rows break the paging.** Every pinned session is appended to
   **every** page after the window, so a page can exceed `limit` and repeats the
   same pinned rows. `has_more` is computed as "non-pinned rows returned ≥
@@ -1510,7 +1512,7 @@ ignored (source-derived).
 
 | Field | Behavior |
 |-------|----------|
-| `id` (alias `session_id`) | Optional; minted when absent. `\r`, `\n`, NUL or a path-unsafe value (`../x`) → `400 invalid_session_id`; over **256** chars → `400 invalid_session_id` "Session ID too long". |
+| `id` (alias `session_id`) | Optional; minted when absent or empty. Surrounding whitespace is stripped (source-derived). Other characters such as `?`, `#`, `%` and spaces are allowed, and route fine when percent-encoded in later paths (observed). `\r`, `\n`, NUL or a path-unsafe value (`../x`) → `400 invalid_session_id`; over **256** chars → `400 invalid_session_id` "Session ID too long". |
 | `title` | Optional. A title held by a live session → **`400 invalid_title`** ("Title 'X' is already in use by session Y"), and nothing is created. |
 | `system_prompt` | Optional string, persisted for later turns; non-string → `400 invalid_system_prompt`. |
 | `source` | Optional; normalized to one of `api_server, hermes_browser, cli, telegram, discord, slack, desktop, dashboard`; **anything else silently becomes `api_server`**. A non-API source makes the session refuse API turns (see Session chat). |
@@ -1544,7 +1546,7 @@ the updated session object.
 |-------|----------|
 | `title` | String, or `null` to clear. Conflict → `400 invalid_title`. |
 | `pinned` | Strict JSON boolean (else `400 invalid_session_field` "'pinned' must be a boolean"). **`pinned: true` clears `hidden`.** |
-| `archived` | Boolean. Archived rows vanish from every listing; `false` restores. |
+| `archived` | Boolean. Archived rows vanish from every listing (unless also pinned); `false` restores. |
 | `hidden` | Boolean. Hidden rows leave the default list. |
 | `unread` | Boolean. Accepted but **never returned**. |
 | `end_reason` | A non-empty string ends the session (sets `ended_at`). **First wins**: a later value doesn't change it, `""` doesn't clear it, and nothing un-ends a session. |

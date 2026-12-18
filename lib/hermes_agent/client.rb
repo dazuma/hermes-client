@@ -15,6 +15,7 @@ require "hermes_agent/client/resources/model_catalog"
 require "hermes_agent/client/resources/models"
 require "hermes_agent/client/resources/responses"
 require "hermes_agent/client/resources/runs"
+require "hermes_agent/client/resources/sessions"
 require "hermes_agent/client/resources/skills"
 require "hermes_agent/client/resources/toolsets"
 
@@ -148,6 +149,15 @@ module HermesAgent
     #
     def runs
       @runs ||= Resources::Runs.new(@transport)
+    end
+
+    ##
+    # The sessions resource (the gateway's stored conversations, under
+    # `/api/sessions`).
+    # @return [Resources::Sessions]
+    #
+    def sessions
+      @sessions ||= Resources::Sessions.new(@transport)
     end
 
     ##
