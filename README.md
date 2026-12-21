@@ -35,7 +35,7 @@ puts response.output_text
 # Manage jobs
 briefing_job = hermes_client.jobs.create(
   name: "daily-briefing",
-  schedule: "every morning at 8am",
+  schedule: "every day at 8am",
   prompt: "Collect the day's news and email me a summary."
 )
 puts "Daily-briefing will next run at #{briefing_job.next_run_at}"
@@ -70,20 +70,20 @@ Development is done in GitHub at https://github.com/dazuma/hermes-client.
  *  Before opening any non-trivial pull request, please report a bug or feature
     request using an issue.
 
-The library uses [toys](https://dazuma.github.io/toys) for testing and CI. To
-run the test suite, `gem install toys` and then run `toys ci`. You can also run
-unit tests, rubocop, and build tests independently.
+The library uses [toys](https://dazuma.github.io/toys) for testing and CI
+(`gem install toys`). To run the full ci suite, execute `toys ci`. You can also
+run unit tests, rubocop, and build tests independently.
 
-As of late May, 2026, the documentation provided by Hermes is fairly thin, and
-the developer had to cobble together an understanding of the API interfaces and
+The documentation provided by Hermes has generally been fairly thin, and the
+developer had to cobble together an understanding of the API interfaces and
 protocols from various sources, including the Hermes source and empirical
 probing of a live gateway. Documents related to our findings are available in
-the `docs/dev` directory, and some Toys-based probing tools are also included in
-this repository. (These are not included in the gem distribution.)
+the `docs/dev` directory, and some Toys-based probing tools are also included
+in this repository. (These are not included in the gem distribution.)
 
 Much of the heavy lifting in the original implementation and documentation, as
 well as the research behind it into the actual behavior of the gateway API, was
-done in close collaboration with Claude Code (Opus 4.7).
+done in close collaboration with Claude Code.
 
 ## License
 
