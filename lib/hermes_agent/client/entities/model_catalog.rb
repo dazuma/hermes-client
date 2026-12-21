@@ -68,8 +68,9 @@ module HermesAgent
         end
 
         ##
-        # Whether the model takes the `"persistent"` reasoning effort, or `nil`
-        # when the server does not say (always, before Hermes v1.0).
+        # Whether the model takes the `"persistent"` reasoning effort. The
+        # server sends only `true`: `nil` means the model isn't offered it, or
+        # that the server predates Hermes v1.0.
         # @return [boolean, nil]
         #
         def persistent_reasoning?
@@ -291,8 +292,7 @@ module HermesAgent
 
         ##
         # Whether the server reads this provider's usage only on request, so
-        # the catalog has no {#windows} for it. `nil` when the server does not
-        # say.
+        # the catalog has no {#windows} for it. `nil` for any other provider.
         # @return [boolean, nil]
         #
         def on_demand?
@@ -300,8 +300,9 @@ module HermesAgent
         end
 
         ##
-        # Whether the server tried and failed to read the usage. `nil` when it
-        # does not say.
+        # Whether the server's latest read gave no usage, because it failed or
+        # was empty. Only some provider plugins report this; for others, a
+        # failed read shows as {#last_known} or not at all, and this is `nil`.
         # @return [boolean, nil]
         #
         def unavailable?
@@ -533,7 +534,8 @@ module HermesAgent
         ##
         # Whether the provider's login has expired and the user must sign in
         # again. Such a row is not {#authenticated?} and offers no {#models}.
-        # `nil` when the server does not say (always, before Hermes v1.0).
+        # The server sends only `true`: `nil` means the login hasn't expired, or
+        # that the server predates Hermes v1.0 and can't tell.
         # @return [boolean, nil]
         #
         def reauth_required?

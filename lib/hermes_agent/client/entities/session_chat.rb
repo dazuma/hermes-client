@@ -372,9 +372,9 @@ module HermesAgent
         end
 
         ##
-        # The id of the tool call, on `tool.*` events, which ties a call's
-        # events together. `nil` when the server has none, and before Hermes
-        # v1.0.
+        # The id of the tool call, on `tool.*` events. Match a call's events by
+        # it rather than by {#tool_name}, since parallel calls can finish in any
+        # order. `nil` when the server has none, and before Hermes v1.0.
         # @return [String, nil]
         #
         def tool_call_id

@@ -1379,8 +1379,8 @@ says so. `refresh: true` probes custom endpoints and fetches pricing live
 - **`ModelProvider`**: a reader for every documented key, `nil` when absent:
   `slug`, `name`, `models` and `featured_models` (`Array<String>`),
   `total_models`, `source` (open-ended string), `auth_type`, `key_env`,
-  `warning`, `api_url`, `aliases`, `reauth_email` (v1.0). Booleans: strict `current?` (wire
-  `is_current`), `user_defined?` (wire `is_user_defined`) and
+  `warning`, `api_url`, `aliases`, `reauth_email` (v1.0). Booleans: strict
+  `current?` (wire `is_current`), `user_defined?` (wire `is_user_defined`) and
   `authenticated?`, which are always present; nilable `native_catalog_empty?`,
   which only user-defined endpoint rows carry, and nilable `reauth_required?`
   (v0.23 can't say). YARD warns that `api_url` exposes internal network
