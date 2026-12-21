@@ -2,6 +2,8 @@
 
 ### v0.2.0 / 2026-12-21
 
+Numerous updates to bring the client in line with hermes 0.23.
+
 * ADDED: Add ConflictError and APIError#code, and map 413 to BadRequestError
 * ADDED: Add Hermes v0.23 health and capabilities readers
 * ADDED: Update jobs for Hermes v0.23
