@@ -23,12 +23,39 @@ not exercised live.
   over from the old reference has been re-checked.
 - The **sessions, session chat, skills, toolsets and model options** sections
   were captured on **2026-12-17**, also against v0.23.6.
+- **Updated for Hermes Agent v1.0.8 on 2026-12-21** (`hermes-test` running
+  `claude-sonnet-5-6`). The v0.23.6 → v1.0.8 changes were read from a source
+  diff of the API-server modules (`gateway/platforms/api_server*.py`); the
+  approval, cron and session-storage code behind them was only checked where it
+  reaches the wire. The changes were then probed live, apart from those still
+  marked **(v1.0, source-derived)**. The older material was spot-checked, not
+  fully reverified: discovery, health, error envelopes, job schedules, session
+  CRUD, and one trivial turn per create endpoint. See Changes in v1.0.
 - **Prior-context fields are verified by token accounting**, not content recall:
   the gateway's persistent memory leaks facts across runs regardless of chaining,
   so "did it remember X?" is unreliable; a loaded context instead shows up as a
   rise in `usage.input_tokens` over the trivial-run baseline (~15540 on this
   profile as of 2026-12-06 — profile/model-specific, so compare deltas, not
   absolutes).
+
+### Changes in v1.0
+
+What changed on the wire between v0.23.6 and v1.0.8. No
+route, field or event was found to be removed, and the capabilities, models,
+health, skills and toolsets handlers are identical, so `/v1/capabilities`
+**advertises none of this**. The sections named here hold the details.
+
+| Area | Change |
+|------|--------|
+| Sessions › Messages | New `GET /api/sessions/{id}/messages/{message_id}`; new `tool_preview_chars` and `before_cursor` params; `has_more` / `next_cursor` on latest-order pages; `content_truncated` / `content_bytes` / `content_chars` on shortened rows. |
+| Session chat stream | `tool.*` events carry `tool_call_id`. |
+| Chat stream | A client disconnect now stops the turn, so its `Idempotency-Key` then replays a cancelled result. |
+| Chat, Responses | `input_audio` content parts on user messages, when the model takes audio natively. (`/v1/runs` doesn't check the model.) |
+| Approvals | Prompts carry `created_at` / `deadline_at`, plus `remaining_s` in the run poll. A gated command in a turn nobody can answer resolves at once from `approvals.unattended_mode` (default `deny`). |
+| Model selection | `persistent` reasoning effort. |
+| Jobs | `last_run_silent`; offset-less timestamps use the job's `timezone`. |
+| Model options | More per-model `capabilities` keys, `usage` shapes, `aliases` on built-in rows, and `reauth_required` rows. |
+| Session key header | `X-Hermes-Session-Key` → `403` unless the request used `API_SERVER_KEY`. |
 
 ---
 
@@ -129,7 +156,7 @@ as best-effort. Observed cases:
 | `409` | `admission_conflict` | Chat/Responses `Idempotency-Key` reused with a different payload. A **streaming chat** conflict is in-band instead (a `200` stream ending in an error chunk; see Idempotency-Key). |
 | `409` | `unknown_execution` | Also: a Responses `Idempotency-Key` reused before its first attempt settled (source-derived). |
 | `409` | `idempotency_key_conflict` | `/v1/runs` `Idempotency-Key` reused with a different payload: `"Idempotency-Key was already used with a different request payload"`. |
-| `400` | `invalid_idempotency_key` | `Idempotency-Key` not 1–255 visible ASCII chars. |
+| `400` | `invalid_idempotency_key` | `/v1/runs` only: `Idempotency-Key` not 1–255 visible ASCII chars. |
 
 Other statuses and codes (source-derived): `413 body_too_large`; `429
 rate_limit_exceeded` with `Retry-After: 1` (concurrent-run cap); `503
@@ -207,8 +234,9 @@ Per-endpoint event catalogs are in each endpoint's section below.
 `Idempotency-Key` request header for safe retries. Behavior changed
 substantially in v0.23: it is now **durable** and honored on **runs** too.
 
-- **Validation:** must be 1–255 visible ASCII chars, else `400
-  invalid_idempotency_key`.
+- **Validation:** `/v1/runs` requires 1–255 visible ASCII chars, else `400
+  invalid_idempotency_key`. Chat and Responses have no such check: both accepted
+  a key with a space in it and ran the turn (all observed on v1.0.8).
 - **Scope:** keys are namespaced per (profile, server API key) and per route
   (source-derived), so the same key on chat and on Responses does not collide.
 
@@ -232,6 +260,13 @@ substantially in v0.23: it is now **durable** and honored on **runs** too.
   - **Cross-mode replays work both ways:** a non-streaming request replays a
     key first used by a stream (7 ms), and a stream replays a key first used
     non-streaming. Transport mode is **not** part of the identity.
+  - **A dropped stream spends its key** (v1.0, observed). The drop cancels the
+    turn (see Disconnecting stops the turn), and the same key then replays that
+    cancelled result in both modes, with no model call: `200`, empty content
+    (for a drop during a tool call),
+    `finish_reason: "cancelled"`, the `usage` spent so far, and `hermes:
+    {completed: false, partial: false, failed: false, error: null, error_code:
+    "agent_error"}`. To run the turn again, send a **new key**.
   - Same key + different payload on a **stream** is **not a 409**. The stream
     opens with `200` (the admission happens inside it), sends the role chunk,
     and then a final chunk with `finish_reason: "error"`, zero `usage`,
@@ -291,8 +326,11 @@ Two optional request headers, advertised in `/v1/capabilities`
 
 Validation (source-derived): control chars (`\r`/`\n`/`\0`) → `400` (`"Invalid
 session ID"` / `"Invalid session key"`); over-length → `400` (`"Session ID too
-long"` / `"Session key too long"`). The old `403` "requires API key
-authentication" path is unreachable now that a key is mandatory.
+long"` / `"Session key too long"`). A session key also needs a request
+authenticated with `API_SERVER_KEY` itself, else `403` (`"X-Hermes-Session-Key
+requires API key authentication (API_SERVER_KEY)."`). Only a room-member grant
+on `/v1/runs` can reach that, so a bearer-key client never sees it (v1.0,
+source-derived).
 
 Request/response behavior:
 
@@ -578,16 +616,18 @@ the rest depend on the kind of row.
 | `models` | array of string | always | Model ids offered by this provider; `[]` for skeletons. |
 | `total_models` | integer | always | Count before any cap (source-derived). |
 | `source` | string | always | Seen: `canonical` (skeleton), `hermes` (built-in catalog), `user-config` (custom endpoint). Source-derived also: `model-config`, `configured-current` (current provider lost its credentials), `local-runtime` (slug `llamacpp`), `virtual` (Mixture-of-Agents `moa`). **Open-ended.** |
-| `authenticated` | boolean | always | `false` for skeletons and `configured-current`. |
-| `capabilities` | object | always | `{<model_id>: {fast: bool, reasoning: bool}}`, one entry per id in `models`; `{}` when none. Optional extra per-model keys (source-derived): `ultrafast`, `daybreak`, `can_disable_reasoning`. `reasoning` defaults to `true` when the catalog is silent. |
+| `authenticated` | boolean | always | `false` for skeletons, `configured-current` and, since v1.0, `reauth_required` rows. |
+| `capabilities` | object | always | `{<model_id>: {fast: bool, reasoning: bool}}`, one entry per id in `models`; `{}` when none. Optional extra per-model keys (source-derived): `ultrafast`, `daybreak`, `can_disable_reasoning`; since v1.0 also `context_window` (int, only for models with an extended window), `persistent_reasoning` (`true` or absent) and `reasoning_efforts` (array of effort names, only when the model declares them). `reasoning` defaults to `true` when the catalog is silent, except that since v1.0 every `moa` model reports `fast` and `reasoning` as `false` (source-derived). |
 | `featured_models` | array of string | always | A shortlist for multi-lab aggregators; `[]` everywhere live. |
 | `auth_type` | string | skeleton, `configured-current`, `local-runtime`, `virtual` | `api_key`, `oauth_device_code`, `oauth_external`, `vertex`, `aws_sdk`, `local`, `virtual`, …. |
 | `key_env` | string | skeleton, `configured-current` | Env var to set, or `""` for non-key auth. |
-| `warning` | string\|null | skeleton, `configured-current`, `virtual`, some `nous` | Human hint, e.g. `"paste FIREWORKS_API_KEY to activate"`. |
+| `warning` | string\|null | skeleton, `configured-current`, `virtual`, some `nous`, `reauth_required` | Human hint, e.g. `"paste FIREWORKS_API_KEY to activate"`. |
 | `api_url` | string | user endpoint | The endpoint's base URL. **Exposes internal network addresses** to any key holder. |
 | `native_catalog_empty` | boolean | user endpoint | The endpoint's `/models` came back empty (source-derived). |
-| `aliases` | array of string | user-defined | Every accepted spelling of the provider id, sorted. |
-| `usage` | object | optional | Cached subscription usage: `{windows: [{label, used_percent, resets_at, scope}]}`, or `{accounts: [{id, label, windows, state, resets_at}]}` for pools (shape source-derived). |
+| `reauth_required` | boolean | since v1.0, a provider whose login expired | `true`, with `source: "hermes"`, `authenticated: false`, `models: []` and a `warning` saying so. |
+| `reauth_email` | string | beside `reauth_required`, when known | **An account email address**, visible to any key holder (source-derived). |
+| `aliases` | array of string | user-defined; since v1.0 also built-in rows that have any | Every accepted spelling of the provider id, sorted. |
+| `usage` | object | optional | Cached subscription usage: `{windows: [{label, used_percent, resets_at, scope}]}`, or `{accounts: [{id, label, windows, state, resets_at}]}` for pools (shape source-derived). v1.0 adds (source-derived): `last_known: {windows, as_of, expires_at, reason, retry_at}` beside an empty `windows` when the latest refresh failed; `{on_demand: true}` with **no `windows`** for providers read only on request; and `model_shares: [{model_id, percent}]`, `unavailable: true` and display settings for some plugin providers. |
 | `limit` | object | optional | Rate-limited credential pool: `{scope: "account", resets_at}` or `{scope: "models", models: {<id>: <ISO-8601>}}` (source-derived). |
 | `pricing` | object | optional | `{<model_id>: {input, output, cache, free, …}}`, per-Mtok strings (source-derived). |
 | `plan_usage`, `free_tier`, `pricing_pending`, `unavailable_models`, `usage_multipliers`, … | various | `nous` row only | Nous Portal plan details (source-derived; not seen live). |
@@ -691,16 +731,33 @@ the session headers above).
 
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
-| `messages` | array | required | OpenAI messages. Inline images via `image_url` content parts (`http(s)` or `data:image/…` base64 URLs). |
+| `messages` | array | required | OpenAI messages. Inline images via `image_url` content parts (`http(s)` or `data:image/…` base64 URLs). Inline audio via `input_audio` parts (see Audio input). |
 | `stream` | boolean | optional | `true` → SSE (see below). Default false. |
 | `model` | string | optional | **No longer purely cosmetic** (source-derived): a `model_routes` alias selects that route; a bare model name is honored only with `direct_model_requests`; otherwise ignored. |
 | `provider` | string | optional | New (source-derived). Selects a configured provider for the turn. |
-| `model_options` | object | optional | New (source-derived). `reasoning`, `reasoning_effort`, `service_tier`, `fast`. |
+| `model_options` | object | optional | New (source-derived). `reasoning`, `reasoning_effort`, `service_tier`, `fast`. Efforts: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and since v1.0 `persistent` (a long-running mode of GPT-6.3 Astra on OpenAI routes). An unknown effort is ignored, not refused. |
 | `metadata` | object | optional | New (source-derived). Passed through as relay metadata. |
 | `tools` / `tool_choice` | — | optional | Accepted (part of the idempotency fingerprint); tools execute server-side regardless. |
 | `n` | int | optional | **Ignored** — the server always returns a single `choices[0]` (source-confirmed 2026-12-06: never read). |
 
 Honors `Idempotency-Key` (streaming and non-streaming; see Idempotency-Key) and the session headers.
+
+**Audio input** (v1.0; Chat and Responses. The refusals were seen live; an
+accepted clip is source-derived, as the test model takes no audio). A **user** message
+may carry inline audio, as either `{type: "input_audio", input_audio: {data,
+format}}` (base64 `data`; `format` is `wav` or `mp3`) or `{type: "input_audio",
+audio_url: "data:audio/…;base64,…"}`. It is accepted only when the model that
+will run the turn takes audio natively; otherwise the request gets the same
+`400 unsupported_content_type` as before v1.0. So does another format or a
+`file_id`; bad or empty base64 is `400 invalid_content_part`. Stored Responses
+history doesn't keep the clip: a chained turn sees the text `"[audio omitted:
+not kept after the request settled]"` in its place.
+
+Other routes differ (both observed on v1.0.8, on a model without audio).
+**Session chat** always refuses audio with the same `400`. **`/v1/runs` doesn't
+check**: it answered `202`, the run ended `completed`, and the reply said the
+model couldn't hear the clip. In `/messages` that user row reads `"[audio
+omitted: not kept in saved history]"`.
 
 **Non-streaming response** — standard `chat.completion`, **always one choice**.
 `usage` uses `prompt_tokens`/`completion_tokens` (**contrast** the Responses API).
@@ -758,6 +815,23 @@ plus `error: {message, type}` when there is an error message. That `type` is
 the **exception class name** or `"agent_error"`. A mid-stream crash sends a bare
 `finish_reason: "error"` chunk (no `error`, no `hermes`) and then `[DONE]`.
 
+**Disconnecting stops the turn** (v1.0). When the client drops a chat stream,
+the server applies the same stop as `POST /v1/runs/{id}/stop` to that turn.
+Before, the admitted turn kept running to the end (source-derived).
+
+- **It isn't immediate.** The server notices only when a write to the closed
+  connection fails, and an idle stream is written to every 10 s (the
+  `: keepalive` comment). A turn dropped during a `sleep 10` tool call was
+  interrupted about 9 s later: the tool ended with exit code 130 and no further
+  model call was made.
+- A turn that another request is still observing (such as a second stream sent
+  with the same `Idempotency-Key`) carries on (source-derived).
+- **Only Chat does this.** The same drop on a **Responses** stream left the turn
+  running: it made its next model call and finished, although the server logged
+  the disconnect and the stored response stayed `status: "incomplete"` with only
+  the `function_call` item and zero `usage`. A dropped **session chat** stream
+  also ran to the end, and its full reply is in `/messages`.
+
 - **`hermes.tool.progress`** — a **named** frame (`event: hermes.tool.progress`)
   surfacing server-side tool execution so it doesn't pollute assistant text.
   Interleaved **between** the role chunk and the content chunks. It has **no
@@ -778,10 +852,11 @@ the **exception class name** or `"agent_error"`. A mid-stream crash sends a bare
   **rewrites** the prompt dict before it reaches the chat stream: `kind` is
   dropped, `prompt_id` is renamed **`request_id`**, `choices` is recomputed, and
   `allow_session` / `allow_permanent` are added. `execution_generation`,
-  `command`, `description`, and `timeout_s` / `edit` (when present) are kept. The
-  envelope adds `event`, `run_id` (the **`chatcmpl-…` id**), `timestamp`, and
-  `session_id`. There is **no `seq`**. Observed (key order as sent; values
-  elided):
+  `command`, `description`, and `timeout_s` / `edit` (when present) are kept, as
+  are v1.0's `created_at` / `deadline_at` (see Approval; the example predates
+  them). The envelope adds `event`, `run_id` (the **`chatcmpl-…` id**),
+  `timestamp`, and `session_id`. There is **no `seq`**. Observed (key order as
+  sent; values elided):
 
   ```json
   { "execution_generation": 1, "command": "…", "description": "…",
@@ -798,6 +873,15 @@ the **exception class name** or `"agent_error"`. A mid-stream crash sends a bare
   `[DONE]`). **After the turn ends**, the same POST answers **`409` code
   `not_found`** (the chatcmpl→admission alias is gone), **not**
   `approval_not_pending`. Non-streaming chat has no approval hook.
+  **Turns nobody can answer** (v1.0): only `/v1/runs`, streaming chat and
+  streaming session chat surface approvals. On the others (non-streaming chat,
+  Responses, sync session chat) a gated command resolves at once from the
+  server's `approvals.unattended_mode`, which defaults to `deny`. All of them,
+  streamed Responses included, were seen to refuse the command and end normally
+  in about 3–4 s, with a tool result of `status: "blocked"`, `exit_code: -1`
+  and an `error` starting `"BLOCKED: Command flagged as dangerous"`.
+  Source-derived: an attached interactive viewer that can approve is asked
+  instead; and before v1.0 such a turn could wait out the whole approval timeout.
 - **Polling a live chat turn** (verified 2026-12-14): while a streaming chat
   turn is live, `GET /v1/runs/{chatcmpl-id}` returns a full run poll
   (`status: "waiting_for_approval"`, `admission_id`, `execution_generation`, and
@@ -813,7 +897,7 @@ OpenAI Responses API with **server-side conversation persistence**.
 
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
-| `input` | string \| array | required | A string, or an array of strings / `{role, content}` objects. Inline images via `input_image` content parts. The last input message is the new user turn; earlier ones become history. No user message → `400 "No user message found in input"` (source-derived). |
+| `input` | string \| array | required | A string, or an array of strings / `{role, content}` objects. Inline images via `input_image` content parts, inline audio via `input_audio` (see Chat › Audio input). The last input message is the new user turn; earlier ones become history. No user message → `400 "No user message found in input"` (source-derived). |
 | `instructions` | string | optional | System directive layered over the agent prompt. Carried forward from the previous response when omitted on a chained turn. |
 | `previous_response_id` | string | optional | Chains to a stored response (loads its context; verified by token accounting). **Unknown id → `404`** `"Previous response not found: …"` (contrast Runs, which silently ignores). |
 | `conversation` | string | optional | Names a conversation; resolves to its latest response id (no error if new). **Mutually exclusive** with `previous_response_id` → `400` `"Cannot use both 'conversation' and 'previous_response_id'"`. |
@@ -1078,9 +1162,9 @@ Resume and lifetime details (source-derived, `gateway/platforms/api_server*.py`)
 | `run.completed` | `output`, `usage`, `runtime`, `completed` (true), `partial`, `interrupted`; optional `turn_exit_reason`, `pending_steer` | Terminal (success). `pending_steer` (string or null; source-derived) is undelivered steer text for the client to replay. It is added only when set, on **every** terminal `run.*` event and terminal poll. |
 | `run.cancelled` | `completed`, `partial`, `interrupted`, `turn_exit_reason` (e.g. `"interrupted_by_user"`) | Terminal, after `stop`. No `output`/`usage` in the event. |
 | `run.failed` | `error` (string, e.g. `"HTTP 401: invalid x-api-key"`), `completed`, `partial`, `interrupted` | Terminal. Replays as the only frame when the first model call fails. A budget/partial failure also carries `output`, `usage`, `runtime`, `turn_exit_reason` (source-derived). |
-| `approval.request` | `kind: "approval"`, `prompt_id`, `execution_generation`, `command`, `description`, `choices[]`; optional `timeout_s`, `edit` | Dangerous command gated; run parks at `waiting_for_approval`. |
+| `approval.request` | `kind: "approval"`, `prompt_id`, `execution_generation`, `command`, `description`, `choices[]`; optional `timeout_s`, `edit`; since v1.0 `created_at`, `deadline_at` | Dangerous command gated; run parks at `waiting_for_approval`. |
 | `approval.settled` | `prompt_id`, `execution_generation` | Emitted after an approval response. Replaces the old `approval.responded`. |
-| `clarify.request` / `clarify.settled` | `question`, `choices`, `multi_select`, `timeout_s?` / `prompt_id`, … | Agent asks the caller a question (source-derived). |
+| `clarify.request` / `clarify.settled` | `question`, `choices`, `multi_select`, `timeout_s?`, and since v1.0 `created_at?`, `deadline_at?` / `prompt_id`, … | Agent asks the caller a question (source-derived). |
 | `run.steered` | `accepted: true` | After a successful steer (source-derived). |
 | `run.queued` | `message` | Source-derived. |
 | `run.interrupted` | `error` | Terminal on gateway shutdown (source-derived). |
@@ -1162,6 +1246,12 @@ Flow (verified 2026-12-06, deny path):
    `pattern_key` / `pattern_keys` are **gone**. The `choices` order changed. It
    can be narrowed to `["once", "deny"]` (smart-deny or edit prompts;
    source-derived). Optional `timeout_s` and `edit` (source-derived).
+
+   **v1.0 adds timing** (observed; the examples above predate it): `created_at`
+   and `deadline_at` (epoch floats, 300 s apart by default) in the event and in
+   `pending_controls`. The poll alone also has `remaining_s` (float), computed
+   at each read. All three are absent on a prompt with no deadline, and clarify
+   prompts carry them too (both source-derived).
 3. Caller responds: **`POST /v1/runs/{run_id}/approval`** with **exactly** these
    three keys:
 
@@ -1331,6 +1421,7 @@ toys gateway probe POST /api/jobs \
 | `last_delivery_unverified` | array\|null | A **list of target strings** (e.g. `["slack:C0123456"]`) whose delivery wasn't confirmed, or `null` (source-derived: `hermes_cli/cron.py` and the relay tests; the earlier `string\|null` was wrong). |
 | `last_failure` | object\|null | **New.** `{ "at": <ISO-8601>, "detail": <same text as last_error> }`. Sticky across later successes (source-derived). |
 | `failure_streak` | int | **New.** Consecutive failed runs. |
+| `last_run_silent` | boolean | **v1.0.** Whether the last run produced nothing to show: `true` after a `[SILENT]` reply, `false` after an ordinary one (also `true` for a monitor with no change or an empty script run; source-derived). **Absent until the job has run** on v1.0. |
 | `deliver` | string | `origin`, `local`, `telegram`, `discord`, `signal`, `platform:chat_id`, …. **Defaults to `"local"`.** Not validated. |
 | `origin` | object | **Now populated** on API-created jobs: `{ platform: "api_server", chat_id: "api", source_ip?, peer_ip?, forwarded_for?, real_ip?, user_agent?, peer_principal? }`. |
 | `enabled_toolsets` | array\|null | Always `null` via this API. |
@@ -1358,6 +1449,10 @@ toys gateway probe POST /api/jobs \
 set (source-derived): `grace_minutes`, `catch_up`, `wrap_response`,
 `reasoning_effort`, `failure_deliver`, `interpreter`, `attach_to_session`, and
 transient `manual_run_at` / `manual_run_prompt` / `fire_claim` / `run_claim`.
+v1.0 adds `jitter_seconds` (int, 1–3600: a fixed late start per cron slot),
+`paused_draft`, `skip_missed_on_resume` and `skip_missed_resumed_at`. None of
+them can be set through this API: create drops `jitter_seconds` silently, and a
+PATCH with nothing else is `400` "No valid fields to update" (both observed).
 
 #### Schedule object (tagged union on `kind`)
 
@@ -1374,8 +1469,17 @@ parsing of a bare duration changed** — `"30m"` is now **recurring**:
 | `"weekdays at 9am"` | `{ kind: "cron", expr: "0 9 * * 1-5", display: "weekdays at 9am" }` | `null` |
 | `"0 9 * * *"` | `{ kind: "cron", expr: "0 9 * * *", display: "0 9 * * *" }` | `null` |
 
-`display` is no longer always the input string. An absolute timestamp is
-interpreted in the server's local zone even when `timezone` is set (observed).
+`display` is no longer always the input string. An absolute timestamp without an
+offset is read in the **job's `timezone`** when one is set, else in the server's
+configured zone (v1.0). v0.23 used the server's zone even when
+`timezone` was set (observed), so the same create request can name a different
+instant on the two versions; send an explicit offset to avoid that.
+
+With **neither** zone configured, the server applies its **current** UTC offset,
+not the one in force on the target date. On a Pacific-time host in December,
+`"2027-06-01T09:00:00"` was stored as `09:00:00-08:00`, which is 10:00 local
+daylight time (observed on v1.0.8; v0.23 has the same code). Setting `timezone`
+or sending an offset avoids this too.
 
 #### Run lifecycle
 
@@ -1415,6 +1519,8 @@ Endpoints:
 - **PATCH `/api/sessions/{id}`** — update sidebar metadata and end a session.
 - **DELETE `/api/sessions/{id}`** — hard delete.
 - **GET `/api/sessions/{id}/messages`** — the transcript.
+- **GET `/api/sessions/{id}/messages/{message_id}`** — one transcript row in
+  full (v1.0).
 - **POST `/api/sessions/{id}/fork`** — branch a copy; `201`.
 - **POST `/api/sessions/{id}/model`** — model lock (desktop-picker plumbing).
 
@@ -1582,12 +1688,58 @@ A different paging idiom from the list:
 | `offset` | Default 0; bad → `400 invalid_pagination`. |
 | `order` | `oldest` \| `latest`; anything else → `400 invalid_pagination` "order must be one of: oldest, latest". |
 | `include_compacted` | Bool-ish; includes compacted-away rows (source-derived; no difference on an uncompressed session). |
+| `before_cursor` | v1.0. A `next_cursor` from an earlier page; returns the page just before it. See Cursor paging. |
+| `tool_preview_chars` | v1.0. Integer 1–65536, else `400 invalid_pagination`. Shortens long tool output. See Tool previews. |
 
 Rows in a page are **always chronological**; `order` only picks which end
 `offset` counts from. With messages `[606, 608, 609, 611, 612]`:
 `limit=2&offset=1` → `[608, 609]`; `order=latest&limit=2&offset=1` → `[609,
-611]`; `offset=4` → `[606]`. There is no `has_more` or total: the end is
-`returned < limit`.
+611]`; `offset=4` → `[606]`. On v0.23, and on `oldest` pages in any version,
+there is no `has_more` or total: the end is `returned < limit`.
+
+**Cursor paging** (v1.0). A **latest-order** page adds two keys to `pagination`:
+`has_more` (boolean) and `next_cursor` (opaque string; `null` on the last page).
+Pass `next_cursor` back as `before_cursor` for the next older page. Unlike a
+`latest` offset, a cursor doesn't shift when new messages arrive: after another
+turn, the same cursor returned the same rows and the same offset didn't.
+
+- `before_cursor` implies `order=latest`. With `order=oldest`, or an `offset`
+  above 0, it is `400 invalid_pagination`. `offset=0` is fine.
+- `include_compacted` must match the page that issued the cursor, and the cursor
+  must come from the same conversation, else `400 invalid_pagination`.
+- **v0.23 ignores the parameter** and returns the newest page again
+  (source-derived), so a client must follow a cursor only when the server
+  supplied one.
+
+**Tool previews** (v1.0). With `tool_preview_chars`, a `tool` row whose text is
+longer than that comes back shortened, with `content_truncated: true`,
+`content_bytes` and `content_chars` (the sizes of the full `content`). The three
+keys are **absent** on every other row, unlike the `null`-filled rest.
+
+- The limit isn't a cap on `content`. A `terminal` result stayed **valid JSON**
+  with only its long string value cut to the limit: at 5, `{"output":"",
+  "error":"BLOCK","exit_code":-1,"status":"blocked"}`. So check
+  `content_truncated`; a parse failure won't reveal a shortened row.
+- **Only some tools get that treatment** (source-derived): `terminal`,
+  `execute_code`, `read_file`, `search_files` and `browser_snapshot`, and only
+  when the result is a JSON object with a known text body. The preview is
+  rebuilt from a fixed list of keys, so **other keys are lost**. Every other
+  shortened result is cut as raw text, so JSON there usually no longer parses.
+- Structured results (file edits, `todo`, `clarify`, images, delegation and
+  similar) and rows without a `tool_name` are never shortened (source-derived).
+
+**One message** (GET `/api/sessions/{id}/messages/{message_id}`; v1.0) returns a
+row in full, for expanding a preview:
+
+```json
+{ "object": "hermes.message", "session_id": "wf-research-a", "data": { "…message…": "" } }
+```
+
+`data` is the same object as the unshortened list row. The route finds
+compacted-away rows and ancestors' rows too (source-derived). A
+missing, non-numeric or foreign id → `404 message_not_found`; an unknown session
+→ `404 session_not_found`. On v0.23 the route doesn't exist, so the `404` is the
+router's bare text.
 
 The path id is resolved to the conversation's current tip, and a compressed
 conversation's transcript spans its ancestors, so the top-level `session_id`
@@ -1829,8 +1981,10 @@ not refused (source-derived, not probed).
 - The server **retries a transient failure once** on the same session, without
   re-appending the user message (source-derived).
 - The sync route has **no approval hook and exposes no run id**: a gated
-  command would park until the approval timeout and fail closed
-  (source-derived, not probed).
+  command can't be answered. On v1.0 it resolves at once from
+  `approvals.unattended_mode`, `deny` by default (observed; see Chat › Turns
+  nobody can answer). On v0.23 it would park until the approval timeout and
+  fail closed (source-derived, not probed).
 
 #### Stream (POST `…/chat/stream`)
 
@@ -1875,8 +2029,8 @@ null`) between `message.started` and the deltas.
 | `message.started` | `message: {id, role: "assistant"}` | Always second. |
 | `assistant.delta` | `message_id`, `delta` | Text deltas. |
 | `assistant.commentary` | `message_id`, `text`, `already_streamed` | Mid-turn commentary, kept out of `assistant.completed` (source-derived). |
-| `tool.started` | `message_id`, `tool_name`, `preview`, `args` | No tool-call id. |
-| `tool.completed` / `tool.failed` | `message_id`, `tool_name`, `preview`, `args` | The **result** verdict: `tool.failed` for an error result (a denied approval, a non-zero exit). `preview`/`args` are `null`. |
+| `tool.started` | `message_id`, `tool_name`, `preview`, `args`; optional `tool_call_id` | `tool_call_id` (`toolu_…`) is new in v1.0 and omitted when the runtime has none (source-derived); v0.23 never sent one. |
+| `tool.completed` / `tool.failed` | `message_id`, `tool_name`, `preview`, `args`; optional `tool_call_id` | Pair with `tool.started` by `tool_call_id`, not name: parallel calls of one tool finish in any order. The **result** verdict: `tool.failed` for an error result (a denied approval, a non-zero exit). `preview`/`args` are `null`. |
 | `tool.progress` | `message_id`, `tool_name: "_thinking"`, `delta` | Reasoning (source-derived; may never fire on this path). |
 | `approval.request` | see below | |
 | `assistant.completed` | `message_id`, `content`, `completed`, `partial`, `interrupted`, `runtime`; optional `turn_exit_reason`, `pending_steer` | |
@@ -1902,7 +2056,8 @@ Reading the stream:
 - A refused turn: `run.started`, `message.started`, `error`
   (`"permission_denied"`), `done`.
 
-**Approval mid-turn** (verified on the deny path):
+**Approval mid-turn** (verified on the deny path; v1.0 adds `created_at` and
+`deadline_at`, which this example predates):
 
 ```json
 { "execution_generation": 6, "command": "rm -rf /tmp/x", "description": "delete in root path",
@@ -1933,10 +2088,12 @@ resumed, so after a drop, poll the run or read `/messages`. `POST
 turn). For a refused turn the poll returns the legacy record shape (`status:
 "failed"`, `last_event: "run.failed"`, `error: "permission_denied"`).
 
-**Not yet verified:** whether dropping the connection stops the turn (the
-handler interrupts the agent, but the admission waiter is shielded); whether
-`tool.progress` reasoning or `assistant.commentary` ever fire; clarify
-behavior.
+**Dropping the connection doesn't stop the turn** (observed on v1.0.8, unlike a
+Chat stream): it ran on through its next model call and finished normally. Use
+the Runs stop route to end one.
+
+**Not yet verified:** whether `tool.progress` reasoning or `assistant.commentary` ever
+fire; clarify behavior.
 
 **Compared with the other streams:**
 
@@ -1964,8 +2121,8 @@ Responses-style named frames.
 - **The `model` field is mostly cosmetic** — the LLM is configured server-side,
   but `model` can select a configured `model_routes` alias, and `provider` /
   `model_options` can steer the turn (source-derived). Clients may omit them.
-- **No file uploads** — inline images only (`image_url` for chat, `input_image`
-  for responses).
+- **No file uploads** — inline images (`image_url` for chat, `input_image` for
+  responses) and, since v1.0, inline audio on models that take it.
 - **Multi-user:** separate profiles are served by one host gateway under
   `/p/<profile>/` with per-profile keys, or as standalone `--force` gateways on
   separate ports. Each advertises its model id as the profile name.

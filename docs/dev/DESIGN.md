@@ -27,10 +27,11 @@ acceptable as our understanding improves.
   block-or-enumerator contract; raw SSE framing is ~simple and fully tested.)
 
 **Supported servers:** Hermes Agent **v0.23 or later** (verified against
-v0.23.6). v0.23 reworked the wire protocol (session authority, the approval
+v0.23.6 and v1.0.8). v0.23 reworked the wire protocol (session authority, the approval
 body, SSE framing, error envelopes), and the gem targets only that protocol: no
 dual-protocol shims for older servers and, pre-1.0, no deprecation path. The
-wire reference (`hermes-api-server.md`) describes v0.23.
+wire reference (`hermes-api-server.md`) describes v0.23 and marks what v1.0
+added.
 
 ## Conventions
 
