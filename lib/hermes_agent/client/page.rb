@@ -190,14 +190,13 @@ module HermesAgent
       end
 
       ##
-      # Fetch the page after this one: at {#offset} + {#limit}, with the same
-      # limit and filters. On a page in `"latest"` {#order}, this moves to
-      # older rows.
+      # Fetch the page after this one, with the same limit and filters. On a
+      # page in `"latest"` {#order}, this moves to older rows.
       #
-      # If the server gave a {#next_cursor}, this follows it instead of the
-      # offset, so messages that arrive between calls don't shift the pages.
-      # Hermes v0.23 gives none, and there a new message can make the next
-      # page repeat rows.
+      # It follows the {#next_cursor} if the server gave one, else asks for
+      # {#offset} + {#limit}. In `"latest"` order, a new message shifts the
+      # offsets but not a cursor, so on Hermes v0.23, which gives no cursor,
+      # the next page can repeat rows.
       #
       # @return [Page, nil] The next page, or `nil` (without a request) when
       #     {#more?} is `false`.

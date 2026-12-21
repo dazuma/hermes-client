@@ -116,9 +116,9 @@ Most lists the server returns are never paged (models, skills, toolsets, jobs),
 and they stay plain `Array`s. Two lists are paged, with different wire idioms
 ([`hermes-api-server.md`](hermes-api-server.md) → Sessions › List and
 Messages): the sessions list (`limit` / `offset` / `has_more`) and a session's
-transcript (`limit` / `offset` / `order`, `pagination.returned`, and on v1.0
-`:latest` pages a cursor). Both, and any
-paged list wrapped later, follow this convention.
+transcript (`limit` / `offset` / `order`, `pagination.returned`; v1.0 adds a
+cursor on `:latest` pages). Both, and any paged list wrapped later, follow this
+convention.
 
 **A call fetches one page.** The list method makes exactly one request and
 returns a **`HermesAgent::Client::Page`**: one generic class, not an `Entity`
@@ -135,8 +135,9 @@ never do). A `Page`:
   `false` when the page holds fewer than `limit` rows (the window was short, so
   this is certainly the last page), otherwise `true` (a v1.0 `:latest`
   transcript page goes by its cursor instead, see below);
-- returns the next page from **`#next_page`** (`offset + limit`, same `limit`
-  and filters), or `nil` when `#more?` is `false`;
+- returns the next page from **`#next_page`** (by cursor when the server gave
+  one, else at `offset + limit`; same `limit` and filters), or `nil` when
+  `#more?` is `false`;
 - walks every row from this page onward with **`#auto_paging_each`** (the name
   the OpenAI and Stripe Ruby SDKs use). It reuses this page's `limit` and
   filters, **dedupes rows by `id`**, and also stops when a page yields no row it
@@ -164,17 +165,16 @@ certain end signal is a page shorter than `limit`; the "no unseen rows" stop in
 forever. On v0.23, and on `:oldest` pages in any version, the transcript has no
 `has_more` at all; its end is also `returned < limit`, so one rule serves both.
 
-**Transcript cursors (v1.0).** A `:latest` transcript page reports a
-`next_cursor`, which doesn't shift when messages arrive. `Page` follows it when
-the server supplies one and falls back to offsets otherwise:
+**Transcript cursors (v1.0).** On a `:latest` transcript page, `Page` follows
+the server's `next_cursor` when there is one and falls back to offsets
+otherwise. Wire rules: [`hermes-api-server.md`](hermes-api-server.md) → Messages
+› Cursor paging.
 
 - The test is whether the **key is present** on a `:latest` page, not its value.
   Present and `null` means the last page, even a full one, so `#more?` is
-  `false`. Missing means v0.23, which silently ignores `before_cursor` and
-  returns the newest page again, so none is ever sent there.
-- `#next_page` sends `before_cursor` with `offset: 0` (the server refuses a
-  cursor beside a non-zero offset) and keeps the other params;
-  `include_compacted` has to match the page that issued the cursor.
+  `false`. Missing means v0.23, where `Page` never adds a cursor.
+- `#next_page` resets `offset` to 0 beside a cursor and keeps every other param,
+  `include_compacted` included.
 - The rule is limited to `:latest` order so that it can't reach the sessions
   list, whose paging fields stay untrusted.
 - Callers can resume without the `Page` object: `Page#next_cursor` and

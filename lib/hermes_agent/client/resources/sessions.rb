@@ -230,9 +230,9 @@ module HermesAgent
         # on a `:latest` page it raises `ArgumentError`.
         #
         # **Cursors** (Hermes v1.0 or later): a `:latest` page carries a
-        # {Page#next_cursor}, which {Page#next_page} follows on its own, so new
-        # messages don't shift the pages. To resume in another process, pass it
-        # as `before_cursor:` with the same `include_compacted:`.
+        # {Page#next_cursor} while older rows remain. {Page#next_page} follows
+        # it on its own, so new messages don't shift the pages. To resume in
+        # another process, pass it as `before_cursor:`.
         #
         # **Tool previews** (Hermes v1.0 or later): `tool_preview_chars:`
         # shortens long tool output. Check
@@ -266,12 +266,11 @@ module HermesAgent
         #     rows longer than this (1 to 65536). It is not a cap on the length
         #     of the whole content, and some tools' results are never
         #     shortened. Omitted when `nil`. Hermes v0.23 ignores it.
-        # @param before_cursor [String, nil] A {Page#next_cursor} from an
-        #     earlier page of the same transcript: read the page just before
-        #     that one. It can't be combined with `order: :oldest` or a
-        #     non-zero `offset`. Omitted when `nil`. **Hermes v0.23 ignores
-        #     it** and returns the newest page, so pass only a cursor the same
-        #     server gave you.
+        # @param before_cursor [String, nil] The {Page#next_cursor} of a page
+        #     of this transcript, to read the next older page. Give the same
+        #     `include_compacted` as for that page, and neither `order:
+        #     :oldest` nor a non-zero `offset`. Omitted when `nil`. **Hermes
+        #     v0.23 ignores it** and returns the newest page.
         # @return [Page<Entities::TranscriptMessage>] One page of the
         #     transcript, with {Page#order} and {Page#returned}.
         # @raise [NotFoundError] If no such session exists (`404
