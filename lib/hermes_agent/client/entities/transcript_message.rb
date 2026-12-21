@@ -7,10 +7,12 @@ module HermesAgent
     module Entities
       ##
       # One row of a session's transcript, as returned by
-      # {Resources::Sessions#transcript} (`GET /api/sessions/{id}/messages`).
+      # {Resources::Sessions#transcript} (`GET /api/sessions/{id}/messages`) and
+      # {Resources::Sessions#transcript_message}.
       #
       # Every field the server returns is a reader; the server sends them all,
-      # `null`-filled. The entity adds no role predicates or filtering helpers:
+      # `null`-filled, except the three truncation fields, which only a
+      # shortened row has. The entity adds no role predicates or filtering helpers:
       # read {#role} and tolerate values you don't know.
       #
       # **Roles** include `"user"`, `"assistant"`, `"tool"` and
@@ -51,10 +53,40 @@ module HermesAgent
         # The message text. On a `"tool"` row, the raw tool-result string. `nil`
         # on a `"session_meta"` row, and `""` on an assistant row that only
         # calls tools.
+        #
+        # Shortened when {#content_truncated?} is true. **Check that flag; don't
+        # rely on a parse error:** a shortened JSON tool result can still be
+        # valid JSON, with its long text cut and some of its keys missing.
         # @return [String, nil]
         #
         def content
           self["content"]
+        end
+
+        ##
+        # Whether {#content} was shortened, which happens only to `"tool"` rows
+        # of a transcript read with `tool_preview_chars:`. Fetch the full row
+        # with {Resources::Sessions#transcript_message}.
+        # @return [boolean]
+        #
+        def content_truncated?
+          !!self["content_truncated"]
+        end
+
+        ##
+        # The size in bytes of the full content, on a shortened row only.
+        # @return [Integer, nil]
+        #
+        def content_bytes
+          self["content_bytes"]
+        end
+
+        ##
+        # The size in characters of the full content, on a shortened row only.
+        # @return [Integer, nil]
+        #
+        def content_chars
+          self["content_chars"]
         end
 
         ##
