@@ -344,6 +344,12 @@ describe ::HermesAgent::Client::Entities::Job do
     assert_nil(job.last_delivery_error)
   end
 
+  it "reads last_run_silent?, keeping an absent flag nil" do
+    assert_nil(job.last_run_silent?)
+    assert_same(true, ::HermesAgent::Client::Entities::Job.new("last_run_silent" => true).last_run_silent?)
+    assert_same(false, ::HermesAgent::Client::Entities::Job.new("last_run_silent" => false).last_run_silent?)
+  end
+
   it "reads the failed last-run outcome fields" do
     # A failed agent run: last_status flips to "error" and last_error carries
     # the exception-prefixed message; a recurring job stays scheduled (verified

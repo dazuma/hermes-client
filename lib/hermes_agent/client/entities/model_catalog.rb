@@ -56,11 +56,40 @@ module HermesAgent
         def can_disable_reasoning?
           self["can_disable_reasoning"]
         end
+
+        ##
+        # The model's context window in tokens. The server sends it only for a
+        # model with an extended window (Hermes v1.0 or later), so `nil` is
+        # normal.
+        # @return [Integer, nil]
+        #
+        def context_window
+          self["context_window"]
+        end
+
+        ##
+        # Whether the model takes the `"persistent"` reasoning effort, or `nil`
+        # when the server does not say (always, before Hermes v1.0).
+        # @return [boolean, nil]
+        #
+        def persistent_reasoning?
+          self["persistent_reasoning"]
+        end
+
+        ##
+        # The reasoning efforts the model declares, e.g. `["low", "high"]`, or
+        # `nil` when it declares none (always, before Hermes v1.0).
+        # @return [Array<String>, nil]
+        #
+        def reasoning_efforts
+          self["reasoning_efforts"]
+        end
       end
 
       ##
       # One usage window of a provider subscription, e.g. the current week
-      # ({ProviderUsage#windows}, {ProviderUsageAccount#windows}).
+      # ({ProviderUsage#windows}, {ProviderUsageAccount#windows},
+      # {ProviderLastKnownUsage#windows}).
       #
       class ProviderUsageWindow < Entity
         ##
@@ -146,13 +175,89 @@ module HermesAgent
       end
 
       ##
+      # An older usage reading, given when the latest refresh failed
+      # ({ProviderUsage#last_known}).
+      #
+      class ProviderLastKnownUsage < Entity
+        ##
+        # The usage windows as last read, without those that have since reset.
+        # @return [Array<ProviderUsageWindow>, nil]
+        #
+        def windows
+          raw = self["windows"]
+          return nil unless raw.is_a?(::Array)
+
+          raw.map { |item| ProviderUsageWindow.new(item) }
+        end
+
+        ##
+        # When the reading was taken, as an ISO-8601 string.
+        # @return [String, nil]
+        #
+        def as_of
+          self["as_of"]
+        end
+
+        ##
+        # When the reading becomes too old to show, as an ISO-8601 string.
+        # @return [String, nil]
+        #
+        def expires_at
+          self["expires_at"]
+        end
+
+        ##
+        # Why the refresh failed: `"throttled"` or `"failed"`.
+        # @return [String, nil]
+        #
+        def reason
+          self["reason"]
+        end
+
+        ##
+        # When the server may try to refresh again, as an ISO-8601 string.
+        # @return [String, nil]
+        #
+        def retry_at
+          self["retry_at"]
+        end
+      end
+
+      ##
+      # One model's share of a provider's usage ({ProviderUsage#model_shares}).
+      #
+      class ProviderModelShare < Entity
+        ##
+        # The model id.
+        # @return [String, nil]
+        #
+        def model_id
+          self["model_id"]
+        end
+
+        ##
+        # The model's share, as a percentage.
+        # @return [Numeric, nil]
+        #
+        def percent
+          self["percent"]
+        end
+      end
+
+      ##
       # Cached subscription usage for a provider ({ModelProvider#usage}). A
       # single subscription reports {#windows}; a pool of accounts reports
       # {#accounts} instead.
       #
+      # Hermes v1.0 adds the other readers, which are `nil` on older servers.
+      # Some provider plugins also send display settings, which are not modeled
+      # here; reach them via {#[]} / {#to_h}.
+      #
       class ProviderUsage < Entity
         ##
-        # The subscription's usage windows, or `nil` for a pooled provider.
+        # The subscription's usage windows, or `nil` for a pooled provider or
+        # one without a current reading ({#on_demand?}, {#unavailable?}). Empty
+        # when only {#last_known} is available.
         # @return [Array<ProviderUsageWindow>, nil]
         #
         def windows
@@ -172,6 +277,46 @@ module HermesAgent
           return nil unless raw.is_a?(::Array)
 
           raw.map { |item| ProviderUsageAccount.new(item) }
+        end
+
+        ##
+        # The last good reading, when the latest refresh failed; otherwise
+        # `nil`.
+        # @return [ProviderLastKnownUsage, nil]
+        #
+        def last_known
+          raw = self["last_known"]
+          raw.is_a?(::Hash) ? ProviderLastKnownUsage.new(raw) : nil
+        end
+
+        ##
+        # Whether the server reads this provider's usage only on request, so
+        # the catalog has no {#windows} for it. `nil` when the server does not
+        # say.
+        # @return [boolean, nil]
+        #
+        def on_demand?
+          self["on_demand"]
+        end
+
+        ##
+        # Whether the server tried and failed to read the usage. `nil` when it
+        # does not say.
+        # @return [boolean, nil]
+        #
+        def unavailable?
+          self["unavailable"]
+        end
+
+        ##
+        # How the usage divides between models, for providers that report it.
+        # @return [Array<ProviderModelShare>, nil]
+        #
+        def model_shares
+          raw = self["model_shares"]
+          return nil unless raw.is_a?(::Array)
+
+          raw.map { |item| ProviderModelShare.new(item) }
         end
       end
 
@@ -260,8 +405,9 @@ module HermesAgent
       #
       # Which optional fields are present depends on the kind of row: setup
       # skeletons for unconfigured providers carry {#auth_type}, {#key_env}
-      # and {#warning}; user-defined endpoints carry {#api_url},
-      # {#native_catalog_empty?} and {#aliases}. The Nous Portal row has
+      # and {#warning}; user-defined endpoints carry {#api_url} and
+      # {#native_catalog_empty?}; a provider whose login expired carries
+      # {#reauth_required?} and {#warning}. The Nous Portal row has
       # further plan fields (`plan_usage`, `free_tier`, …) that are not
       # modeled here; reach them via {#[]} / {#to_h}.
       #
@@ -385,6 +531,29 @@ module HermesAgent
         end
 
         ##
+        # Whether the provider's login has expired and the user must sign in
+        # again. Such a row is not {#authenticated?} and offers no {#models}.
+        # `nil` when the server does not say (always, before Hermes v1.0).
+        # @return [boolean, nil]
+        #
+        def reauth_required?
+          self["reauth_required"]
+        end
+
+        ##
+        # The account whose login expired, when known, beside
+        # {#reauth_required?}.
+        #
+        # Note: this is a person's email address, visible to anyone holding
+        # the API key.
+        #
+        # @return [String, nil]
+        #
+        def reauth_email
+          self["reauth_email"]
+        end
+
+        ##
         # The base URL of a user-defined endpoint.
         #
         # Note: this can expose internal network addresses to anyone holding
@@ -406,9 +575,10 @@ module HermesAgent
         end
 
         ##
-        # Every accepted spelling of a user-defined provider's id. Match the
-        # catalog's {ModelCatalog#provider} against these, since it may use a
-        # different spelling than {#slug}.
+        # Every accepted spelling of the provider's id, or `nil` when the
+        # server lists none. User-defined rows have them, and since Hermes v1.0
+        # so do some built-in ones. Match the catalog's {ModelCatalog#provider}
+        # against these, since it may use a different spelling than {#slug}.
         # @return [Array<String>, nil]
         #
         def aliases

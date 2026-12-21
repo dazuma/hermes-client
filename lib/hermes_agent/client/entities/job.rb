@@ -594,6 +594,17 @@ module HermesAgent
         end
 
         ##
+        # Whether the most recent run had nothing to show: the agent replied
+        # `[SILENT]`, a monitor saw no change, or a script printed nothing.
+        # `nil`, which does not mean `false`, until the job has run on Hermes
+        # v1.0 or later.
+        # @return [boolean, nil]
+        #
+        def last_run_silent?
+          self["last_run_silent"]
+        end
+
+        ##
         # The error detail from the last execution when {#last_status} is
         # `"error"`, or `nil` on success. The message is prefixed with the
         # failing exception class, e.g. `"RuntimeError: Gemini HTTP 400 …"`.

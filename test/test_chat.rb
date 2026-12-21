@@ -386,6 +386,15 @@ describe ::HermesAgent::Client::Entities::ChatApprovalRequest do
     assert_equal(["once", "session", "always", "deny"], prompt.choices)
   end
 
+  it "carries the deadline fields onto the prompt" do
+    timed = ::HermesAgent::Client::Entities::ChatApprovalRequest.new(
+      frame.merge("created_at" => 1_797_900_000.25, "deadline_at" => 1_797_900_300.25)
+    )
+    assert_equal(1_797_900_000.25, timed.prompt.created_at)
+    assert_equal(1_797_900_300.25, timed.prompt.deadline_at)
+    assert_nil(timed.prompt.remaining_s)
+  end
+
   it "keeps the raw request_id and allow flags in to_h" do
     assert_equal("90b6c0de", request.to_h["request_id"])
     assert_equal(true, request.to_h["allow_session"])

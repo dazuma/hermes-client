@@ -721,6 +721,35 @@ module HermesAgent
         end
 
         ##
+        # When the prompt was raised, in epoch seconds. `nil` on a prompt with
+        # no deadline, and before Hermes v1.0.
+        # @return [Float, nil]
+        #
+        def created_at
+          self["created_at"]
+        end
+
+        ##
+        # When the prompt expires unanswered, in epoch seconds by the server's
+        # clock. `nil` on a prompt with no deadline, and before Hermes v1.0.
+        # @return [Float, nil]
+        #
+        def deadline_at
+          self["deadline_at"]
+        end
+
+        ##
+        # How many seconds were left to answer when the server built the
+        # response. Only prompts from a poll ({Run#pending_controls}) carry it;
+        # `nil` on a streamed prompt, which has {#deadline_at} instead, on a
+        # prompt with no deadline, and before Hermes v1.0.
+        # @return [Float, nil]
+        #
+        def remaining_s
+          self["remaining_s"]
+        end
+
+        ##
         # The valid answers. For an approval, the choices to pass to
         # {Resources::Runs#respond_approval}, e.g.
         # `["once", "deny", "session", "always"]` (narrowed to

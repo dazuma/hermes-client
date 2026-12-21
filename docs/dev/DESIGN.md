@@ -868,6 +868,9 @@ workflow and Other run controls.
   (see `GLOSSARY.md`), on the `HealthCheck` union precedent: `kind`
   (`"approval"`/`"clarify"`), strict `approval?` / `clarify?` derived from it,
   `prompt_id`, `execution_generation`, optional `timeout_s`, and `choices`;
+  optional `created_at` / `deadline_at` (epoch floats) and the poll-only
+  `remaining_s` (all v1.0; the chat and session chat events carry the first two,
+  reached through their `#prompt`);
   approval-only `command`, `description`, `edit` (raw passthrough; when present
   `choices` narrows to `["once", "deny"]`); clarify-only `question` and nilable
   `multi_select?`. A `pending_controls` entry and an `approval.request` /
@@ -1004,7 +1007,8 @@ specific decisions that convention alone doesn't settle):
   reference) get **no readers**: they are source-derived and never observed, so
   the class YARD points at `#to_h` for them.
 - Boolean readers: `no_agent?` is strict (`!!` — absent means the agent runs)
-  while `enabled?` is a nilable passthrough; see the boolean-reader convention.
+  while `enabled?` is a nilable passthrough, as is `last_run_silent?` (v1.0;
+  absent until the job has run there); see the boolean-reader convention.
   `JobExecution#handoff_pending?` is nilable and maps the server's SQLite `0`/`1`
   integer explicitly (**not** `!!`, since `!!0` is `true` in Ruby).
 - **Timestamps stay strings.** `created_at` / `next_run_at` / `last_run_at` /
@@ -1240,8 +1244,8 @@ wrapping, `name_key:`). Readers:
   stream id, **not** a transcript row id.
 - `delta` (`assistant.delta`, `tool.progress`), `content`
   (`assistant.completed`), `text` / `already_streamed?` (`assistant.commentary`;
-  **Commentary**), `tool_name` / `preview` / `args` (`tool.*`; no tool-call
-  id).
+  **Commentary**), `tool_name` / `tool_call_id` (v1.0) / `preview` / `args`
+  (`tool.*`).
 - Terminal flags `completed?` / `partial?` / `interrupted?` (nilable),
   `turn_exit_reason`, `pending_steer`.
 - `user_message` (`run.started`) → `SessionChatMessage`; `messages`
@@ -1375,18 +1379,25 @@ says so. `refresh: true` probes custom endpoints and fetches pricing live
 - **`ModelProvider`**: a reader for every documented key, `nil` when absent:
   `slug`, `name`, `models` and `featured_models` (`Array<String>`),
   `total_models`, `source` (open-ended string), `auth_type`, `key_env`,
-  `warning`, `api_url`, `aliases`. Booleans: strict `current?` (wire
+  `warning`, `api_url`, `aliases`, `reauth_email` (v1.0). Booleans: strict `current?` (wire
   `is_current`), `user_defined?` (wire `is_user_defined`) and
   `authenticated?`, which are always present; nilable `native_catalog_empty?`,
-  which only user-defined endpoint rows carry. YARD on `api_url` warns that it
-  exposes internal network addresses to any key holder.
+  which only user-defined endpoint rows carry, and nilable `reauth_required?`
+  (v0.23 can't say). YARD warns that `api_url` exposes internal network
+  addresses, and `reauth_email` an account email address, to any key holder.
+  They get readers anyway: `#to_h` and `#inspect` already show both.
   - `capabilities` → `Hash<String, ModelCapabilities>` keyed by model id:
     strict `fast?` and `reasoning?`; nilable `ultrafast?`, `daybreak?`,
-    `can_disable_reasoning?`.
+    `can_disable_reasoning?`, `persistent_reasoning?`; and `context_window` and
+    `reasoning_efforts` (the last three v1.0).
   - `usage` → **`ProviderUsage`**: `windows` → `Array<ProviderUsageWindow>`
     (`label`, `used_percent`, `resets_at`, `scope`) and `accounts` →
     `Array<ProviderUsageAccount>` (`id`, `label`, `windows`, `state`,
-    `resets_at`).
+    `resets_at`). v1.0 adds `last_known` → `ProviderLastKnownUsage`
+    (`windows`, `as_of`, `expires_at`, `reason`, `retry_at`), `model_shares` →
+    `Array<ProviderModelShare>` (`model_id`, `percent`), and nilable
+    `on_demand?` and `unavailable?`. A plugin's display settings are not
+    modeled.
   - `limit` → **`ProviderLimit`**: `scope`, `resets_at`, and `models` (a raw
     `Hash<String, String>` of model id → ISO-8601 time).
   - `pricing` → `Hash<String, ModelPricing>` keyed by model id: `input`,

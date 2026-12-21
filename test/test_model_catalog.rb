@@ -137,6 +137,17 @@ describe ::HermesAgent::Client::Entities::ModelCatalog do
       assert_equal("paste FIREWORKS_API_KEY to activate", row.warning)
     end
 
+    it "reads a row whose login expired" do
+      row = ::HermesAgent::Client::Entities::ModelProvider.new(
+        "slug" => "nous", "source" => "hermes", "authenticated" => false, "models" => [],
+        "reauth_required" => true, "reauth_email" => "user@example.com", "warning" => "Sign in again"
+      )
+      assert_same(true, row.reauth_required?)
+      assert_equal("user@example.com", row.reauth_email)
+      assert_nil(provider.reauth_required?)
+      assert_nil(provider.reauth_email)
+    end
+
     it "treats absent strict booleans as false" do
       row = ::HermesAgent::Client::Entities::ModelProvider.new({})
       assert_same(false, row.current?)
@@ -170,6 +181,19 @@ describe ::HermesAgent::Client::Entities::ModelCatalog do
       assert_nil(sonnet.can_disable_reasoning?)
     end
 
+    it "reads the context window and reasoning-effort capabilities" do
+      caps = ::HermesAgent::Client::Entities::ModelCapabilities.new(
+        "context_window" => 900_000, "persistent_reasoning" => true, "reasoning_efforts" => ["low", "high"]
+      )
+      assert_equal(900_000, caps.context_window)
+      assert_same(true, caps.persistent_reasoning?)
+      assert_equal(["low", "high"], caps.reasoning_efforts)
+      sonnet = provider.capabilities["claude-sonnet-5-5"]
+      assert_nil(sonnet.context_window)
+      assert_nil(sonnet.persistent_reasoning?)
+      assert_nil(sonnet.reasoning_efforts)
+    end
+
     it "treats absent strict capability flags as false" do
       caps = ::HermesAgent::Client::Entities::ModelCapabilities.new({})
       assert_same(false, caps.fast?)
@@ -200,6 +224,54 @@ describe ::HermesAgent::Client::Entities::ModelCatalog do
       assert_in_delta(12.5, window.used_percent)
       assert_equal("2026-12-24T17:00:00+00:00", window.resets_at)
       assert_equal("account", window.scope)
+    end
+
+    it "wraps the last known usage after a failed refresh" do
+      usage = ::HermesAgent::Client::Entities::ProviderUsage.new(
+        "windows" => [],
+        "last_known" => {
+          "windows" => [{"label" => "5h", "used_percent" => 40.0, "resets_at" => nil, "scope" => "account"}],
+          "as_of" => "2026-12-21T10:00:00+00:00", "expires_at" => "2026-12-21T16:00:00+00:00",
+          "reason" => "throttled", "retry_at" => "2026-12-21T10:05:00+00:00"
+        }
+      )
+      assert_equal([], usage.windows)
+      known = usage.last_known
+      assert_instance_of(::HermesAgent::Client::Entities::ProviderLastKnownUsage, known)
+      assert_instance_of(::HermesAgent::Client::Entities::ProviderUsageWindow, known.windows.first)
+      assert_equal("5h", known.windows.first.label)
+      assert_equal("2026-12-21T10:00:00+00:00", known.as_of)
+      assert_equal("2026-12-21T16:00:00+00:00", known.expires_at)
+      assert_equal("throttled", known.reason)
+      assert_equal("2026-12-21T10:05:00+00:00", known.retry_at)
+    end
+
+    it "reads on-demand and unavailable usage" do
+      usage = ::HermesAgent::Client::Entities::ProviderUsage.new("on_demand" => true, "unavailable" => true)
+      assert_same(true, usage.on_demand?)
+      assert_same(true, usage.unavailable?)
+      assert_nil(usage.windows)
+    end
+
+    it "wraps per-model usage shares" do
+      usage = ::HermesAgent::Client::Entities::ProviderUsage.new(
+        "windows" => [], "model_shares" => [{"model_id" => "m1", "percent" => 62.5}]
+      )
+      share = usage.model_shares.first
+      assert_instance_of(::HermesAgent::Client::Entities::ProviderModelShare, share)
+      assert_equal("m1", share.model_id)
+      assert_equal(62.5, share.percent)
+    end
+
+    it "returns nil for absent usage fields" do
+      usage = provider.usage
+      [:last_known, :on_demand?, :model_shares, :unavailable?].each do |reader|
+        assert_nil(usage.public_send(reader), "expected #{reader} to be nil")
+      end
+      known = ::HermesAgent::Client::Entities::ProviderLastKnownUsage.new({})
+      [:windows, :as_of, :expires_at, :reason, :retry_at].each do |reader|
+        assert_nil(known.public_send(reader), "expected #{reader} to be nil")
+      end
     end
 
     it "wraps usage in its accounts form" do
