@@ -1,0 +1,2434 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>
+  Class: HermesAgent::Client::Entities::RunEvent
+  
+    &mdash; HermesAgent::Client
+  
+</title>
+
+  <link rel="stylesheet" href="../../../css/style.css" type="text/css">
+
+  <link rel="stylesheet" href="../../../css/common.css" type="text/css">
+
+<script type="text/javascript">
+  pathId = "HermesAgent::Client::Entities::RunEvent";
+  relpath = '../../../';
+</script>
+
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/jquery.js"></script>
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/app.js"></script>
+
+
+  </head>
+  <body>
+    <div id="main_progress" aria-hidden="true"></div>
+
+    <div class="nav_wrap">
+      <iframe id="nav" src="../../../class_list.html?1"></iframe>
+      <div id="resizer"></div>
+    </div>
+
+    <div id="main" tabindex="-1">
+      <div id="header">
+        <div id="menu">
+  
+    <a href="../../../_index.html">Index (R)</a> &raquo;
+    <span class='title'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span>
+     &raquo; 
+    <span class="title">RunEvent</span>
+  
+</div>
+
+        <div id="search">
+  
+    <a class="full_list_link" id="class_list_link"
+        href="../../../class_list.html">
+
+        <svg width="24" height="24">
+          <rect x="0" y="4" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="12" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="20" width="24" height="4" rx="1" ry="1"></rect>
+        </svg>
+    </a>
+  
+</div>
+        <div class="clear"></div>
+      </div>
+
+      <div id="content"><h1>Class: HermesAgent::Client::Entities::RunEvent
+  
+  
+  
+</h1>
+<div class="box_info">
+  
+  <dl>
+    <dt>Inherits:</dt>
+    <dd>
+      <span class="inheritName"><span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">HermesAgent::Client::Entity</a></span></span>
+      
+        <ul class="fullTree">
+          <li>Object</li>
+          
+            <li class="next"><span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">HermesAgent::Client::Entity</a></span></li>
+          
+            <li class="next">HermesAgent::Client::Entities::RunEvent</li>
+          
+        </ul>
+        <a href="#" class="inheritanceTree">show all</a>
+      
+    </dd>
+  </dl>
+  
+
+  
+  
+  
+  
+  
+
+  
+
+  
+  <dl>
+    <dt>Defined in:</dt>
+    <dd>lib/hermes_agent/client/entities/run.rb
+</dd>
+  </dl>
+  
+</div>
+
+<h2>Overview</h2><div class="docstring">
+  <div class="discussion">
+    <p>One event in a streamed run (<span class='object_link'><a href="../Resources/Runs.html#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">Resources::Runs#stream_events</a></span>).</p>
+<p>The run events stream uses no SSE <code>event:</code> line and no <code>[DONE]</code>
+sentinel, so each event carries its type in an <code>&quot;event&quot;</code> payload field
+(read via <span class='object_link'><a href="#event-instance_method" title="HermesAgent::Client::Entities::RunEvent#event (method)">#event</a></span>) alongside <span class='object_link'><a href="#run_id-instance_method" title="HermesAgent::Client::Entities::RunEvent#run_id (method)">#run_id</a></span> and a <span class='object_link'><a href="#timestamp-instance_method" title="HermesAgent::Client::Entities::RunEvent#timestamp (method)">#timestamp</a></span>. Each frame
+also has an SSE <code>id:</code> line equal to its <span class='object_link'><a href="#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">#seq</a></span>, the event's position
+in the run, which is what <span class='object_link'><a href="../Resources/Runs.html#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">Resources::Runs#stream_events</a></span> takes as
+<code>after:</code> to resume. The stream opens with a <code>: open</code> comment and has no
+head frame, so it begins at the first content event. Which other readers
+are meaningful depends on <span class='object_link'><a href="#event-instance_method" title="HermesAgent::Client::Entities::RunEvent#event (method)">#event</a></span>; the rest return <code>nil</code>.</p>
+<p>Observed types:</p>
+<ul>
+<li><code>tool.started</code>, <code>tool.completed</code>: tool progress (<span class='object_link'><a href="#tool-instance_method" title="HermesAgent::Client::Entities::RunEvent#tool (method)">#tool</a></span>,
+<span class='object_link'><a href="#tool_call_id-instance_method" title="HermesAgent::Client::Entities::RunEvent#tool_call_id (method)">#tool_call_id</a></span>, <span class='object_link'><a href="#preview-instance_method" title="HermesAgent::Client::Entities::RunEvent#preview (method)">#preview</a></span>, <span class='object_link'><a href="#duration-instance_method" title="HermesAgent::Client::Entities::RunEvent#duration (method)">#duration</a></span>, <span class='object_link'><a href="#error%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#error? (method)">#error?</a></span>).</li>
+<li><code>message.delta</code>: incremental assistant text (<span class='object_link'><a href="#delta-instance_method" title="HermesAgent::Client::Entities::RunEvent#delta (method)">#delta</a></span>).</li>
+<li><code>message.interim</code>: mid-turn assistant commentary beside tool calls
+(<span class='object_link'><a href="#text-instance_method" title="HermesAgent::Client::Entities::RunEvent#text (method)">#text</a></span>, <span class='object_link'><a href="#already_streamed%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#already_streamed? (method)">#already_streamed?</a></span>). The final answer still arrives on
+<code>run.completed</code>.</li>
+<li><code>approval.request</code>, <code>approval.settled</code>: a gated command awaits an
+answer (<span class='object_link'><a href="#prompt-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt (method)">#prompt</a></span>), and the answer was applied (<span class='object_link'><a href="#prompt_id-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt_id (method)">#prompt_id</a></span>,
+<span class='object_link'><a href="#execution_generation-instance_method" title="HermesAgent::Client::Entities::RunEvent#execution_generation (method)">#execution_generation</a></span>).</li>
+<li><code>clarify.request</code>, <code>clarify.settled</code>: the agent asks the caller a
+question (<span class='object_link'><a href="#prompt-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt (method)">#prompt</a></span>), and the answer was applied (<span class='object_link'><a href="#prompt_id-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt_id (method)">#prompt_id</a></span>,
+<span class='object_link'><a href="#execution_generation-instance_method" title="HermesAgent::Client::Entities::RunEvent#execution_generation (method)">#execution_generation</a></span>).</li>
+<li><code>run.steered</code>: a steer was accepted (<span class='object_link'><a href="#accepted%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#accepted? (method)">#accepted?</a></span>). <code>run.queued</code>:
+the run is queued (<span class='object_link'><a href="#message-instance_method" title="HermesAgent::Client::Entities::RunEvent#message (method)">#message</a></span>). Neither is terminal.</li>
+<li><code>replay.truncated</code>: sent first on a resumed stream whose resume point
+is older than the retained backlog (<span class='object_link'><a href="#oldest_retained_seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#oldest_retained_seq (method)">#oldest_retained_seq</a></span>,
+<span class='object_link'><a href="#requested_seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#requested_seq (method)">#requested_seq</a></span>). It has no <span class='object_link'><a href="#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">#seq</a></span>.</li>
+<li>Terminal: <code>run.completed</code>, <code>run.cancelled</code>, <code>run.failed</code>, and
+<code>run.interrupted</code> (see <span class='object_link'><a href="#terminal-class_method" title="HermesAgent::Client::Entities::RunEvent.terminal (method)">RunEvent.terminal</a></span>). <code>run.completed</code>,
+<code>run.cancelled</code>, and <code>run.failed</code> carry <span class='object_link'><a href="#completed%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#completed? (method)">#completed?</a></span>, <span class='object_link'><a href="#partial%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#partial? (method)">#partial?</a></span>,
+and <span class='object_link'><a href="#interrupted%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#interrupted? (method)">#interrupted?</a></span>, and may carry <span class='object_link'><a href="#turn_exit_reason-instance_method" title="HermesAgent::Client::Entities::RunEvent#turn_exit_reason (method)">#turn_exit_reason</a></span>, <span class='object_link'><a href="#runtime-instance_method" title="HermesAgent::Client::Entities::RunEvent#runtime (method)">#runtime</a></span>,
+<span class='object_link'><a href="#pending_steer-instance_method" title="HermesAgent::Client::Entities::RunEvent#pending_steer (method)">#pending_steer</a></span>, <span class='object_link'><a href="#output-instance_method" title="HermesAgent::Client::Entities::RunEvent#output (method)">#output</a></span>, and <span class='object_link'><a href="#usage-instance_method" title="HermesAgent::Client::Entities::RunEvent#usage (method)">#usage</a></span>. <code>run.failed</code> carries an
+<span class='object_link'><a href="#error-instance_method" title="HermesAgent::Client::Entities::RunEvent#error (method)">#error</a></span> string; <code>run.interrupted</code> (gateway shutdown) carries only
+that.</li>
+</ul>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+
+
+
+
+
+
+  
+    <h2>
+      Class Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#terminal-class_method" title="terminal (class method)">.<strong>terminal</strong>(events)  &#x21d2; RunEvent<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The terminal lifecycle event of a streamed run: the last event whose <span class='object_link'><a href="#event-instance_method" title="HermesAgent::Client::Entities::RunEvent#event (method)">#event</a></span> type is <code>run.completed</code>, <code>run.cancelled</code>, <code>run.failed</code>, or <code>run.interrupted</code>.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
+  
+    <h2>
+      Instance Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#accepted%3F-instance_method" title="#accepted? (instance method)">#<strong>accepted?</strong>  &#x21d2; boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the steer was accepted, on a <code>run.steered</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#already_streamed%3F-instance_method" title="#already_streamed? (instance method)">#<strong>already_streamed?</strong>  &#x21d2; boolean<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the commentary on a <code>message.interim</code> event was already sent as <code>message.delta</code> text.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#completed%3F-instance_method" title="#completed? (instance method)">#<strong>completed?</strong>  &#x21d2; boolean<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the turn completed, on a <code>run.completed</code>, <code>run.cancelled</code>, or <code>run.failed</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#delta-instance_method" title="#delta (instance method)">#<strong>delta</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The incremental assistant text on a <code>message.delta</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#duration-instance_method" title="#duration (instance method)">#<strong>duration</strong>  &#x21d2; Numeric<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The tool's execution time on a <code>tool.completed</code> event, in seconds.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#error-instance_method" title="#error (instance method)">#<strong>error</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The failure message on a <code>run.failed</code> or <code>run.interrupted</code> event (a string).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#error%3F-instance_method" title="#error? (instance method)">#<strong>error?</strong>  &#x21d2; boolean<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the tool reported an error on a <code>tool.completed</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#event-instance_method" title="#event (instance method)">#<strong>event</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The event type, e.g.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#execution_generation-instance_method" title="#execution_generation (instance method)">#<strong>execution_generation</strong>  &#x21d2; Integer<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The run's execution generation, on an <code>approval.settled</code> or <code>clarify.settled</code> event, and on the request events.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#interrupted%3F-instance_method" title="#interrupted? (instance method)">#<strong>interrupted?</strong>  &#x21d2; boolean<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the turn was interrupted (e.g. by a stop), on a <code>run.completed</code>, <code>run.cancelled</code>, or <code>run.failed</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#message-instance_method" title="#message (instance method)">#<strong>message</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The message on a <code>run.queued</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#oldest_retained_seq-instance_method" title="#oldest_retained_seq (instance method)">#<strong>oldest_retained_seq</strong>  &#x21d2; Integer<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The oldest <span class='object_link'><a href="#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">#seq</a></span> still retained, on a <code>replay.truncated</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#output-instance_method" title="#output (instance method)">#<strong>output</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The assembled final assistant text on a <code>run.completed</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#partial%3F-instance_method" title="#partial? (instance method)">#<strong>partial?</strong>  &#x21d2; boolean<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Whether the turn ended with a partial result, on a <code>run.completed</code>, <code>run.cancelled</code>, or <code>run.failed</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#pending_steer-instance_method" title="#pending_steer (instance method)">#<strong>pending_steer</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Steer text the turn did not consume, on a terminal <code>run.*</code> event, for the caller to send again.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#preview-instance_method" title="#preview (instance method)">#<strong>preview</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>A preview of the tool invocation on a <code>tool.started</code> event (e.g. the command to be run).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#prompt-instance_method" title="#prompt (instance method)">#<strong>prompt</strong>  &#x21d2; RunPrompt<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The prompt the run has parked on the caller, on an <code>approval.request</code> or <code>clarify.request</code> event, wrapped in a <span class='object_link'><a href="RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">RunPrompt</a></span> built from this event's own fields.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#prompt_id-instance_method" title="#prompt_id (instance method)">#<strong>prompt_id</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The prompt id, on an <code>approval.settled</code> or <code>clarify.settled</code> event (the answered prompt), and on the request events.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#requested_seq-instance_method" title="#requested_seq (instance method)">#<strong>requested_seq</strong>  &#x21d2; Integer<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The resume point the caller asked for, on a <code>replay.truncated</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#run_id-instance_method" title="#run_id (instance method)">#<strong>run_id</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The id of the run this event belongs to (<code>&quot;run_…&quot;</code>).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#runtime-instance_method" title="#runtime (instance method)">#<strong>runtime</strong>  &#x21d2; RunRuntime<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The model routing the run used, on a terminal <code>run.*</code> event, wrapped in a <span class='object_link'><a href="RunRuntime.html" title="HermesAgent::Client::Entities::RunRuntime (class)">RunRuntime</a></span>.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#seq-instance_method" title="#seq (instance method)">#<strong>seq</strong>  &#x21d2; Integer<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The event's position in the run's event sequence, starting at <code>0</code>.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#text-instance_method" title="#text (instance method)">#<strong>text</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The mid-turn assistant commentary on a <code>message.interim</code> event.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#timestamp-instance_method" title="#timestamp (instance method)">#<strong>timestamp</strong>  &#x21d2; Float<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>When the event was emitted, as a Unix timestamp (seconds, fractional).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#tool-instance_method" title="#tool (instance method)">#<strong>tool</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The tool name on a <code>tool.started</code> / <code>tool.completed</code> event, e.g.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#tool_call_id-instance_method" title="#tool_call_id (instance method)">#<strong>tool_call_id</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The id of the tool call on a <code>tool.started</code> / <code>tool.completed</code> event, pairing the two.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#turn_exit_reason-instance_method" title="#turn_exit_reason (instance method)">#<strong>turn_exit_reason</strong>  &#x21d2; String<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Why the turn ended, on a terminal <code>run.*</code> event, e.g.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#usage-instance_method" title="#usage (instance method)">#<strong>usage</strong>  &#x21d2; RunUsage<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The token usage on a <code>run.completed</code> event (or a partial or budget-exhausted <code>run.failed</code>), wrapped in a <span class='object_link'><a href="RunUsage.html" title="HermesAgent::Client::Entities::RunUsage (class)">RunUsage</a></span>.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
+  
+
+
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  <h3 class="inherited">Methods inherited from <span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">HermesAgent::Client::Entity</a></span></h3>
+  <p class="inherited"><span class='object_link'><a href="../Entity.html#==-instance_method" title="HermesAgent::Client::Entity#== (method)">#==</a></span>, <span class='object_link'><a href="../Entity.html#[]-instance_method" title="HermesAgent::Client::Entity#[] (method)">#[]</a></span>, <span class='object_link'><a href="../Entity.html#eql%3F-instance_method" title="HermesAgent::Client::Entity#eql? (method)">#eql?</a></span>, <span class='object_link'><a href="../Entity.html#hash-instance_method" title="HermesAgent::Client::Entity#hash (method)">#hash</a></span>, <span class='object_link'><a href="../Entity.html#to_h-instance_method" title="HermesAgent::Client::Entity#to_h (method)">#to_h</a></span></p>
+
+
+  <div id="class_method_details" class="method_details_list">
+    <h2>Class Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="terminal-class_method">
+  
+    .<strong>terminal</strong>(events)  &#x21d2; <tt><span class='object_link'><a href="" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The terminal lifecycle event of a streamed run: the last event whose
+<span class='object_link'><a href="#event-instance_method" title="HermesAgent::Client::Entities::RunEvent#event (method)">#event</a></span> type is <code>run.completed</code>, <code>run.cancelled</code>, <code>run.failed</code>, or
+<code>run.interrupted</code>. Other <code>run.*</code> events (<code>run.steered</code>, <code>run.queued</code>)
+are not terminal. Used as the aggregated <span class='object_link'><a href="../Stream.html#result-instance_method" title="HermesAgent::Client::Stream#result (method)">Stream#result</a></span> of
+<span class='object_link'><a href="../Resources/Runs.html#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">Resources::Runs#stream_events</a></span>, so it means the terminal event seen
+<em>in this stream</em>. Returns <code>nil</code> if there is none, which happens when
+the stream was cut short, or when it resumed after the terminal
+event's <span class='object_link'><a href="#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">#seq</a></span>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>events</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;<span class='object_link'><a href="" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The streamed events, in order.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+378
+379
+380</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 378</span>
+
+<span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_terminal'>terminal</span><span class='lparen'>(</span><span class='id identifier rubyid_events'>events</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_events'>events</span><span class='period'>.</span><span class='id identifier rubyid_reverse_each'>reverse_each</span><span class='period'>.</span><span class='id identifier rubyid_find'>find</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_event'>event</span><span class='op'>|</span> <span class='const'>TERMINAL_EVENTS</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='period'>.</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
+
+  <div id="instance_method_details" class="method_details_list">
+    <h2>Instance Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="accepted?-instance_method">
+  
+    #<strong>accepted?</strong>  &#x21d2; <tt>boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the steer was accepted, on a <code>run.steered</code> event. The server
+only ever sends <code>true</code>; <code>false</code> on any other event.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+645
+646
+647</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 645</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_accepted?'>accepted?</span>
+  <span class='op'>!</span><span class='op'>!</span><span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>accepted</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="already_streamed?-instance_method">
+  
+    #<strong>already_streamed?</strong>  &#x21d2; <tt>boolean</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the commentary on a <code>message.interim</code> event was already
+sent as <code>message.delta</code> text. <code>nil</code> on other events.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+501
+502
+503</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 501</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_already_streamed?'>already_streamed?</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>already_streamed</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="completed?-instance_method">
+  
+    #<strong>completed?</strong>  &#x21d2; <tt>boolean</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the turn completed, on a <code>run.completed</code>,
+<code>run.cancelled</code>, or <code>run.failed</code> event. <code>nil</code> on other events,
+including <code>run.interrupted</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+539
+540
+541</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 539</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_completed?'>completed?</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>completed</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="delta-instance_method">
+  
+    #<strong>delta</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The incremental assistant text on a <code>message.delta</code> event.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+484
+485
+486</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 484</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_delta'>delta</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>delta</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="duration-instance_method">
+  
+    #<strong>duration</strong>  &#x21d2; <tt>Numeric</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The tool's execution time on a <code>tool.completed</code> event, in seconds.
+Always <code>0</code> on the current gateway.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Numeric</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+450
+451
+452</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 450</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_duration'>duration</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>duration</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="error-instance_method">
+  
+    #<strong>error</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The failure message on a <code>run.failed</code> or <code>run.interrupted</code> event (a
+string). <code>nil</code> on any other event, including a <code>tool.completed</code> whose
+<code>error</code> is the boolean result flag (read that via <span class='object_link'><a href="#error%3F-instance_method" title="HermesAgent::Client::Entities::RunEvent#error? (method)">#error?</a></span>). The two
+readers split the overloaded <code>error</code> payload field by type.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+475
+476
+477
+478</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 475</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_error'>error</span>
+  <span class='id identifier rubyid_value'>value</span> <span class='op'>=</span> <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_value'>value</span> <span class='kw'>if</span> <span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>String</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="error?-instance_method">
+  
+    #<strong>error?</strong>  &#x21d2; <tt>boolean</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the tool reported an error on a <code>tool.completed</code> event. This
+is the tool <em>result</em> signal, not a lifecycle marker: a failed command
+— or a denied approval — reports <code>true</code> yet the run can still complete.
+Returns <code>nil</code> when there is no boolean flag (the field is absent, or
+the event is a <code>run.failed</code> / <code>run.interrupted</code> whose <code>error</code> is a
+message string — read that via <span class='object_link'><a href="#error-instance_method" title="HermesAgent::Client::Entities::RunEvent#error (method)">#error</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+463
+464
+465
+466</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 463</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_error?'>error?</span>
+  <span class='id identifier rubyid_value'>value</span> <span class='op'>=</span> <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>error</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_value'>value</span> <span class='kw'>if</span> <span class='lbracket'>[</span><span class='kw'>true</span><span class='comma'>,</span> <span class='kw'>false</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="event-instance_method">
+  
+    #<strong>event</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The event type, e.g. <code>&quot;message.delta&quot;</code> or <code>&quot;run.completed&quot;</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+386
+387
+388</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 386</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_event'>event</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>event</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="execution_generation-instance_method">
+  
+    #<strong>execution_generation</strong>  &#x21d2; <tt>Integer</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The run's execution generation, on an <code>approval.settled</code> or
+<code>clarify.settled</code> event, and on the request events.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+636
+637
+638</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 636</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_execution_generation'>execution_generation</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>execution_generation</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="interrupted?-instance_method">
+  
+    #<strong>interrupted?</strong>  &#x21d2; <tt>boolean</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the turn was interrupted (e.g. by a stop), on a
+<code>run.completed</code>, <code>run.cancelled</code>, or <code>run.failed</code> event. <code>nil</code> on
+other events, including <code>run.interrupted</code> (which carries only
+<span class='object_link'><a href="#error-instance_method" title="HermesAgent::Client::Entities::RunEvent#error (method)">#error</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+560
+561
+562</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 560</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_interrupted?'>interrupted?</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>interrupted</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="message-instance_method">
+  
+    #<strong>message</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The message on a <code>run.queued</code> event.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+509
+510
+511</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 509</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_message'>message</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>message</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="oldest_retained_seq-instance_method">
+  
+    #<strong>oldest_retained_seq</strong>  &#x21d2; <tt>Integer</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The oldest <span class='object_link'><a href="#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">#seq</a></span> still retained, on a <code>replay.truncated</code> event.
+Events between the resume point and this one were dropped.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+597
+598
+599</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 597</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_oldest_retained_seq'>oldest_retained_seq</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>oldest_retained_seq</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="output-instance_method">
+  
+    #<strong>output</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The assembled final assistant text on a <code>run.completed</code> event. A
+<code>run.failed</code> for a partial or budget-exhausted turn also carries it.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+518
+519
+520</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 518</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_output'>output</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>output</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="partial?-instance_method">
+  
+    #<strong>partial?</strong>  &#x21d2; <tt>boolean</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Whether the turn ended with a partial result, on a <code>run.completed</code>,
+<code>run.cancelled</code>, or <code>run.failed</code> event. <code>nil</code> on other events,
+including <code>run.interrupted</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+549
+550
+551</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 549</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_partial?'>partial?</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>partial</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="pending_steer-instance_method">
+  
+    #<strong>pending_steer</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Steer text the turn did not consume, on a terminal <code>run.*</code> event, for
+the caller to send again. <code>nil</code> when there is none.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+588
+589
+590</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 588</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_pending_steer'>pending_steer</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>pending_steer</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="preview-instance_method">
+  
+    #<strong>preview</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>A preview of the tool invocation on a <code>tool.started</code> event (e.g. the
+command to be run). Always <code>&quot;&quot;</code> on <code>tool.completed</code> on the current
+gateway.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+441
+442
+443</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 441</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_preview'>preview</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>preview</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="prompt-instance_method">
+  
+    #<strong>prompt</strong>  &#x21d2; <tt><span class='object_link'><a href="RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">RunPrompt</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The prompt the run has parked on the caller, on an
+<code>approval.request</code> or <code>clarify.request</code> event, wrapped in a
+<span class='object_link'><a href="RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">HermesAgent::Client::Entities::RunPrompt</a></span> built from this event's own fields. Pass it to
+<span class='object_link'><a href="../Resources/Runs.html#respond_approval-instance_method" title="HermesAgent::Client::Resources::Runs#respond_approval (method)">Resources::Runs#respond_approval</a></span> or
+<span class='object_link'><a href="../Resources/Runs.html#respond_clarify-instance_method" title="HermesAgent::Client::Resources::Runs#respond_clarify (method)">Resources::Runs#respond_clarify</a></span>. <code>nil</code> on every other event.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">RunPrompt</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+618
+619
+620</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 618</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_prompt'>prompt</span>
+  <span class='const'>PROMPT_EVENTS</span><span class='period'>.</span><span class='id identifier rubyid_include?'>include?</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">RunPrompt</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_to_h'>to_h</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="prompt_id-instance_method">
+  
+    #<strong>prompt_id</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The prompt id, on an <code>approval.settled</code> or <code>clarify.settled</code> event
+(the answered prompt), and on the request events.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+627
+628
+629</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 627</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_prompt_id'>prompt_id</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>prompt_id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="requested_seq-instance_method">
+  
+    #<strong>requested_seq</strong>  &#x21d2; <tt>Integer</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The resume point the caller asked for, on a <code>replay.truncated</code> event.
+Present only when the stream was opened with <code>after:</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+606
+607
+608</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 606</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_requested_seq'>requested_seq</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>requested_seq</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="run_id-instance_method">
+  
+    #<strong>run_id</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The id of the run this event belongs to (<code>&quot;run_…&quot;</code>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+394
+395
+396</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 394</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_run_id'>run_id</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>run_id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="runtime-instance_method">
+  
+    #<strong>runtime</strong>  &#x21d2; <tt><span class='object_link'><a href="RunRuntime.html" title="HermesAgent::Client::Entities::RunRuntime (class)">RunRuntime</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The model routing the run used, on a terminal <code>run.*</code> event, wrapped
+in a <span class='object_link'><a href="RunRuntime.html" title="HermesAgent::Client::Entities::RunRuntime (class)">HermesAgent::Client::Entities::RunRuntime</a></span>. Returns <code>nil</code> when the field is absent.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="RunRuntime.html" title="HermesAgent::Client::Entities::RunRuntime (class)">RunRuntime</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+578
+579
+580
+581</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 578</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_runtime'>runtime</span>
+  <span class='id identifier rubyid_raw'>raw</span> <span class='op'>=</span> <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>runtime</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_raw'>raw</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>Hash</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="RunRuntime.html" title="HermesAgent::Client::Entities::RunRuntime (class)">RunRuntime</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_raw'>raw</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="seq-instance_method">
+  
+    #<strong>seq</strong>  &#x21d2; <tt>Integer</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The event's position in the run's event sequence, starting at <code>0</code>.
+Pass the last one seen as <code>after:</code> to
+<span class='object_link'><a href="../Resources/Runs.html#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">Resources::Runs#stream_events</a></span> to resume. <code>nil</code> on a
+<code>replay.truncated</code> event, which has no position.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Integer</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+413
+414
+415</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 413</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_seq'>seq</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>seq</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="text-instance_method">
+  
+    #<strong>text</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The mid-turn assistant commentary on a <code>message.interim</code> event.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+492
+493
+494</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 492</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_text'>text</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>text</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="timestamp-instance_method">
+  
+    #<strong>timestamp</strong>  &#x21d2; <tt>Float</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>When the event was emitted, as a Unix timestamp (seconds, fractional).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Float</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+402
+403
+404</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 402</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_timestamp'>timestamp</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>timestamp</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="tool-instance_method">
+  
+    #<strong>tool</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The tool name on a <code>tool.started</code> / <code>tool.completed</code> event, e.g.
+<code>&quot;terminal&quot;</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+422
+423
+424</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 422</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_tool'>tool</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>tool</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="tool_call_id-instance_method">
+  
+    #<strong>tool_call_id</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The id of the tool call on a <code>tool.started</code> / <code>tool.completed</code>
+event, pairing the two.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+431
+432
+433</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 431</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_tool_call_id'>tool_call_id</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>tool_call_id</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="turn_exit_reason-instance_method">
+  
+    #<strong>turn_exit_reason</strong>  &#x21d2; <tt>String</tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Why the turn ended, on a terminal <code>run.*</code> event, e.g.
+<code>&quot;interrupted_by_user&quot;</code> on <code>run.cancelled</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+569
+570
+571</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 569</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_turn_exit_reason'>turn_exit_reason</span>
+  <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>turn_exit_reason</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="usage-instance_method">
+  
+    #<strong>usage</strong>  &#x21d2; <tt><span class='object_link'><a href="RunUsage.html" title="HermesAgent::Client::Entities::RunUsage (class)">RunUsage</a></span></tt><sup>?</sup> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>The token usage on a <code>run.completed</code> event (or a partial or
+budget-exhausted <code>run.failed</code>), wrapped in a <span class='object_link'><a href="RunUsage.html" title="HermesAgent::Client::Entities::RunUsage (class)">HermesAgent::Client::Entities::RunUsage</a></span>. Returns
+<code>nil</code> when the field is absent.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="RunUsage.html" title="HermesAgent::Client::Entities::RunUsage (class)">RunUsage</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+528
+529
+530
+531</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/entities/run.rb', line 528</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_usage'>usage</span>
+  <span class='id identifier rubyid_raw'>raw</span> <span class='op'>=</span> <span class='kw'>self</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>usage</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_raw'>raw</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='op'>::</span><span class='const'>Hash</span><span class='rparen'>)</span> <span class='op'>?</span> <span class='const'><span class='object_link'><a href="RunUsage.html" title="HermesAgent::Client::Entities::RunUsage (class)">RunUsage</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_raw'>raw</span><span class='rparen'>)</span> <span class='op'>:</span> <span class='kw'>nil</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
+
+</div>
+
+      <div id="footer">
+  Generated on Mon Dec 21 21:59:57 2026 by
+  <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
+  0.9.47 (ruby-4.0.10).
+</div>
+
+    </div>
+  </body>
+</html>

@@ -1,0 +1,2350 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>
+  Class: HermesAgent::Client::Resources::Sessions
+  
+    &mdash; HermesAgent::Client
+  
+</title>
+
+  <link rel="stylesheet" href="../../../css/style.css" type="text/css">
+
+  <link rel="stylesheet" href="../../../css/common.css" type="text/css">
+
+<script type="text/javascript">
+  pathId = "HermesAgent::Client::Resources::Sessions";
+  relpath = '../../../';
+</script>
+
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/jquery.js"></script>
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/app.js"></script>
+
+
+  </head>
+  <body>
+    <div id="main_progress" aria-hidden="true"></div>
+
+    <div class="nav_wrap">
+      <iframe id="nav" src="../../../class_list.html?1"></iframe>
+      <div id="resizer"></div>
+    </div>
+
+    <div id="main" tabindex="-1">
+      <div id="header">
+        <div id="menu">
+  
+    <a href="../../../_index.html">Index (S)</a> &raquo;
+    <span class='title'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../Resources.html" title="HermesAgent::Client::Resources (module)">Resources</a></span></span>
+     &raquo; 
+    <span class="title">Sessions</span>
+  
+</div>
+
+        <div id="search">
+  
+    <a class="full_list_link" id="class_list_link"
+        href="../../../class_list.html">
+
+        <svg width="24" height="24">
+          <rect x="0" y="4" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="12" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="20" width="24" height="4" rx="1" ry="1"></rect>
+        </svg>
+    </a>
+  
+</div>
+        <div class="clear"></div>
+      </div>
+
+      <div id="content"><h1>Class: HermesAgent::Client::Resources::Sessions
+  
+  
+  
+</h1>
+<div class="box_info">
+  
+  <dl>
+    <dt>Inherits:</dt>
+    <dd>
+      <span class="inheritName">Object</span>
+      
+        <ul class="fullTree">
+          <li>Object</li>
+          
+            <li class="next">HermesAgent::Client::Resources::Sessions</li>
+          
+        </ul>
+        <a href="#" class="inheritanceTree">show all</a>
+      
+    </dd>
+  </dl>
+  
+
+  
+  
+  
+  
+  
+
+  
+
+  
+  <dl>
+    <dt>Defined in:</dt>
+    <dd>lib/hermes_agent/client/resources/sessions.rb
+</dd>
+  </dl>
+  
+</div>
+
+<h2>Overview</h2><div class="docstring">
+  <div class="discussion">
+    <p>The sessions resource: the gateway's stored conversations
+(<code>/api/sessions</code>). Every turn from every surface lands in one session;
+this resource lists, creates, reads, updates and deletes them, reads
+their transcripts, forks them, and runs chat turns on them.</p>
+<p>Note this resource lives under <code>/api/sessions</code>, <strong>not</strong> <code>/v1</code>. Only
+<span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span> and <span class='object_link'><a href="#stream_chat-instance_method" title="HermesAgent::Client::Resources::Sessions#stream_chat (method)">#stream_chat</a></span> make an LLM call.</p>
+<p>The session model lock (<code>POST /api/sessions/{id}/model</code>) is not
+wrapped; <code>create</code>'s <code>model:</code> / <code>provider:</code> keywords set the same
+unconfirmed lock.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+
+
+
+
+
+
+  
+    <h2>
+      Instance Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#chat-instance_method" title="#chat (instance method)">#<strong>chat</strong>(id, message:, instructions: nil, author: nil, model: nil, provider: nil, model_options: nil, **extra)  &#x21d2; Entities::SessionChatCompletion </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Run one agent turn on an existing session (<code>POST /api/sessions/{id}/chat</code>), and wait for the result.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#create-instance_method" title="#create (instance method)">#<strong>create</strong>(id: nil, title: nil, system_prompt: nil, model: nil, provider: nil, **extra)  &#x21d2; Entities::Session </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Create a session.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#delete-instance_method" title="#delete (instance method)">#<strong>delete</strong>(id)  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Delete a session for good: its transcript, its compression lineage and its delegate children go with it.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#fork-instance_method" title="#fork (instance method)">#<strong>fork</strong>(id, new_id: nil, title: nil, **extra)  &#x21d2; Entities::Session </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Fork a session (<code>POST /api/sessions/{id}/fork</code>): start a new child session from a copy of its transcript.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#get-instance_method" title="#get (instance method)">#<strong>get</strong>(id)  &#x21d2; Entities::Session </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Retrieve a session by id.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#list-instance_method" title="#list (instance method)">#<strong>list</strong>(limit: 50, offset: 0, source: nil, include_children: nil, title: nil, include_hidden: nil)  &#x21d2; Page&lt;Entities::Session&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>List sessions, most recently active first.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#stream_chat-instance_method" title="#stream_chat (instance method)">#<strong>stream_chat</strong>(id, message:, instructions: nil, author: nil, model: nil, provider: nil, model_options: nil, **extra) {|event| ... } &#x21d2; Entities::SessionChatCompletion, ... </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Run one agent turn on an existing session, streaming it (<code>POST /api/sessions/{id}/chat/stream</code>).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#transcript-instance_method" title="#transcript (instance method)">#<strong>transcript</strong>(id, limit: 500, offset: 0, order: :oldest, include_compacted: nil)  &#x21d2; Page&lt;Entities::TranscriptMessage&gt; </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Read one page of a session's transcript (<code>GET /api/sessions/{id}/messages</code>).</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#update-instance_method" title="#update (instance method)">#<strong>update</strong>(id, title: nil, pinned: nil, archived: nil, hidden: nil, unread: nil, end_reason: nil, **extra)  &#x21d2; Entities::Session </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Update a session's metadata, or end it.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
+  
+
+
+
+  <div id="instance_method_details" class="method_details_list">
+    <h2>Instance Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="chat-instance_method">
+  
+    #<strong>chat</strong>(id, message:, instructions: nil, author: nil, model: nil, provider: nil, model_options: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">Entities::SessionChatCompletion</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Run one agent turn on an existing session (<code>POST /api/sessions/{id}/chat</code>), and wait for the result. <strong>This makes an
+LLM call.</strong> The session is never created on demand: an unknown id
+raises <span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span>. The turn's context is loaded from the
+session's transcript, and the turn is appended to it.</p>
+<p><strong><span class='object_link'><a href="../Entities/SessionChatCompletion.html#status-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#status (method)">Entities::SessionChatCompletion#status</a></span> is the only failure
+signal.</strong> A failed, partial or cancelled turn still comes back as a
+success, with no error field, so nothing raises: check
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#completed%3F-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#completed? (method)">Entities::SessionChatCompletion#completed?</a></span>. The result's
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#session_id-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#session_id (method)">Entities::SessionChatCompletion#session_id</a></span> can differ from <code>id</code>
+when the server compressed the conversation mid-turn; send later
+turns to the returned id.</p>
+<p><strong>No approval hook.</strong> This route exposes no run id, so a command the
+server gates for approval cannot be answered: the turn parks until
+the approval timeout and fails closed.</p>
+<p><strong>Not idempotent.</strong> The server ignores <code>Idempotency-Key</code>, so a repeat
+call runs a second turn. This is a POST without an idempotency key,
+so it is retried only on <code>429</code> / <code>503</code> responses, never after a lost
+connection.</p>
+<p><strong>Don't mix with a Responses conversation.</strong> Context comes from the
+session's transcript, but a Responses turn chained onto the same
+session (<span class='object_link'><a href="Responses.html#create-instance_method" title="HermesAgent::Client::Resources::Responses#create (method)">Responses#create</a></span> with <code>previous_response_id:</code>
+or <code>conversation:</code>, or a <span class='object_link'><a href="../Conversation.html" title="HermesAgent::Client::Conversation (class)">Conversation</a></span>) reads the response store
+instead. Both write to the session, yet each sees a different
+history, so drive one session through one surface.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>message</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>Array&lt;Hash&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The user message: a string, or
+an array of chat-completions content parts (for inline images).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>instructions</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A system message for <strong>this turn
+only</strong> (sent as wire <code>system_message</code>); it is not stored, and the
+session's own system prompt (from <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Sessions#create (method)">#create</a></span>) still applies.
+Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>author</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Who sent the turn, labelling it for the
+agent's memory attribution; passed through as-is. Omitted when
+<code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A model for this turn. A confirmed session
+model lock wins over it. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A provider for this turn. A confirmed
+session model lock wins over it. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model_options</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Per-turn model options, passed
+through verbatim. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is
+(for example <code>require_model_lock</code>).</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">Entities::SessionChatCompletion</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The turn's result.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (<code>404 session_not_found</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the session has a non-API source, such as
+<code>&quot;cli&quot;</code> or <code>&quot;telegram&quot;</code> (<code>409 permission_denied</code>; no model call is
+made), or on another refusal by the session authority (<code>409</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the gateway is draining or its storage is
+unavailable (<code>503</code>), after retries.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On invalid input (<code>400</code>): a missing or
+empty message (<code>missing_message</code>), a non-string <code>instructions</code>
+(<code>invalid_system_message</code>), or a non-Hash <code>author</code>
+(<code>invalid_author</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../RateLimitError.html" title="HermesAgent::Client::RateLimitError (class)">RateLimitError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the gateway is at its concurrency cap
+(<code>429</code>), after retries.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+379
+380
+381
+382
+383
+384</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 379</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_chat'>chat</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>message:</span><span class='comma'>,</span> <span class='label'>instructions:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>author:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+         <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='id identifier rubyid_chat_body'>chat_body</span><span class='lparen'>(</span><span class='label'>message:</span> <span class='id identifier rubyid_message'>message</span><span class='comma'>,</span> <span class='label'>instructions:</span> <span class='id identifier rubyid_instructions'>instructions</span><span class='comma'>,</span> <span class='label'>author:</span> <span class='id identifier rubyid_author'>author</span><span class='comma'>,</span>
+                   <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='id identifier rubyid_model_options'>model_options</span><span class='comma'>,</span> <span class='label'>extra:</span> <span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">SessionChatCompletion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>/chat</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="create-instance_method">
+  
+    #<strong>create</strong>(id: nil, title: nil, system_prompt: nil, model: nil, provider: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Create a session. Every keyword is optional; with none, the server
+mints an id and creates an empty, untitled session.</p>
+<p><code>source</code> is deliberately not a keyword: the server silently turns an
+unknown value into <code>&quot;api_server&quot;</code>, and a non-API source (such as
+<code>&quot;cli&quot;</code>) makes the server refuse every later API turn on the session.
+It, <code>require_model_lock</code> and <code>model_options</code> stay reachable through
+<code>extra</code>.</p>
+<p><strong>&quot;Bot Chat&quot; trap:</strong> a create with <code>title: &quot;Bot Chat&quot;</code> and no <code>id:</code>
+is diverted to the server's peer-DM &quot;Bot Chat&quot; path, which behaves
+differently and fails with its own errors (such as <code>400 bot_chat_parameters_unsupported</code>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id; the server mints one when
+omitted. Surrounding whitespace is stripped. At most 256
+characters, with no line breaks or NUL, and no <code>..</code>, <code>/</code>, <code>\</code>
+or leading drive letter (such as <code>C:</code>). Other characters (<code>?</code>,
+<code>#</code>, spaces, ...) are allowed; the client escapes ids in paths.
+<strong>A deleted session's id is retired for good</strong> and cannot be
+reused. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>title</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The title, which must not be in use by a
+live session. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>system_prompt</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A system prompt stored for later
+turns (never read back; see
+<span class='object_link'><a href="../Entities/Session.html#has_system_prompt%3F-instance_method" title="HermesAgent::Client::Entities::Session#has_system_prompt? (method)">Entities::Session#has_system_prompt?</a></span>). Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A model for the session (<code>provider::model</code>
+is split). The server stores it, with <code>provider:</code>, as an
+<strong>unconfirmed model lock</strong> that only session chat reads; chat,
+Responses and runs turns ignore it. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A provider for the session's model lock
+(see <code>model:</code>). Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The created session.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the id is in use (<code>409 session_exists</code>) or
+belonged to a deleted session (<code>409 session_deleted</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On invalid input (<code>400</code>): a bad id
+(<code>invalid_session_id</code>), a title already in use (<code>invalid_title</code>;
+nothing is created), or a non-string system prompt
+(<code>invalid_system_prompt</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+128
+129
+130
+131
+132</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 128</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_create'>create</span><span class='lparen'>(</span><span class='label'>id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>system_prompt:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>id:</span> <span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='label'>system_prompt:</span> <span class='id identifier rubyid_system_prompt'>system_prompt</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span>
+  <span class='id identifier rubyid_body'>body</span><span class='period'>.</span><span class='id identifier rubyid_merge!'>merge!</span><span class='lparen'>(</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Session</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/api/sessions</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>session</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="delete-instance_method">
+  
+    #<strong>delete</strong>(id)  &#x21d2; <tt>Boolean</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Delete a session for good: its transcript, its compression lineage
+and its delegate children go with it. Fork children survive, with
+their <span class='object_link'><a href="../Entities/Session.html#parent_session_id-instance_method" title="HermesAgent::Client::Entities::Session#parent_session_id (method)">Entities::Session#parent_session_id</a></span> cleared. <strong>The id is
+retired</strong>: <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Sessions#create (method)">#create</a></span> can never reuse it.</p>
+<p><strong>Not idempotent:</strong> deleting an already-deleted session raises
+<span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span>. Since a failed connection is retried automatically,
+a delete that succeeded but lost its response can also come back as
+<span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span> from the retry.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p><code>true</code> (mapped from the server's <code>deleted: true</code>).</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (including one
+already deleted).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the session has a turn in progress (<code>409 session_active_turn</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+215
+216
+217</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 215</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
+  <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>deleted</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span> <span class='op'>==</span> <span class='kw'>true</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="fork-instance_method">
+  
+    #<strong>fork</strong>(id, new_id: nil, title: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Fork a session (<code>POST /api/sessions/{id}/fork</code>): start a new child
+session from a copy of its transcript. The child records the source
+as its <span class='object_link'><a href="../Entities/Session.html#parent_session_id-instance_method" title="HermesAgent::Client::Entities::Session#parent_session_id (method)">Entities::Session#parent_session_id</a></span> and takes its model and
+system prompt; its transcript gets new message ids, its message and
+tool-call counts are copied, and its token and cost counters start
+at zero. <strong>The source session ends</strong>, with <code>end_reason: &quot;branched&quot;</code>. An ended session can be forked again, so a session can
+have several children; the server offers no way to list them.</p>
+<p><strong>A title conflict leaves a half-made fork:</strong> the title is applied
+last, so <span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span> (<code>400 invalid_title</code>) comes back after
+the untitled child already exists, with the transcript, and the
+source has ended. The error does not name the child.</p>
+<p><strong>A deleted session's id is retired for good:</strong> forking onto one
+with <code>new_id:</code> fails with a bare <code>500</code> (<span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span>, not retried);
+no child is made and the source is not ended.</p>
+<p>This is a POST without an idempotency key, so it is retried only on
+<code>429</code> / <code>503</code> responses, never after a lost connection.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The source session's id.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>new_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The child's id (sent as wire <code>id</code>); the
+server mints one when omitted. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>title</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The child's title, which must not be in
+use by a live session. Defaults on the server to
+<code>&quot;&lt;source title&gt; #N&quot;</code> (or <code>&quot;fork #N&quot;</code> for an untitled source).
+Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The child session.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such source session exists.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If <code>new_id</code> is in use (<code>409 session_exists</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On invalid input (<code>400</code>): a bad id
+(<code>invalid_session_id</code>) or a title already in use
+(<code>invalid_title</code>, after the child is made; see above).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If <code>new_id</code> belonged to a deleted session.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+308
+309
+310
+311
+312</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 308</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_fork'>fork</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>new_id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>id:</span> <span class='id identifier rubyid_new_id'>new_id</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='id identifier rubyid_title'>title</span><span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span>
+  <span class='id identifier rubyid_body'>body</span><span class='period'>.</span><span class='id identifier rubyid_merge!'>merge!</span><span class='lparen'>(</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Session</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>/fork</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>session</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="get-instance_method">
+  
+    #<strong>get</strong>(id)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Retrieve a session by id. Hidden sessions and delegate children are
+returned too.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (including a
+deleted one).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+144
+145
+146</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 144</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Session</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>session</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="list-instance_method">
+  
+    #<strong>list</strong>(limit: 50, offset: 0, source: nil, include_children: nil, title: nil, include_hidden: nil)  &#x21d2; <tt><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>&lt;<span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>List sessions, most recently active first. Makes exactly one request
+and returns one <span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>; use <span class='object_link'><a href="../Page.html#next_page-instance_method" title="HermesAgent::Client::Page#next_page (method)">Page#next_page</a></span> or
+<span class='object_link'><a href="../Page.html#auto_paging_each-instance_method" title="HermesAgent::Client::Page#auto_paging_each (method)">Page#auto_paging_each</a></span> to go further.</p>
+<p><strong>Archived sessions are never listed</strong> by any filter, <strong>unless they are
+also pinned</strong>: every pinned session is appended to every page. Hidden
+sessions are left out unless <code>include_hidden: true</code> is given
+together with <code>title:</code>.</p>
+<p><strong>Pinned sessions are appended to every page</strong>, after the page's
+window, so a page can hold more than <code>limit</code> rows and repeats them;
+the server's <code>has_more</code> is unreliable as a result. See <span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span> for how
+paging copes. The list has no total count.</p>
+<p>The filters are passed through as given: the client does not check
+them.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>limit</span>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>50</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The page size (default 50; the server clamps
+it to 200, and silently replaces an invalid value with 50).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>offset</span>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>0</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The number of rows to skip (default 0).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>source</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Only sessions from this source (exact
+match, e.g. <code>&quot;api_server&quot;</code> or <code>&quot;cli&quot;</code>); an unknown source gives an
+empty list. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>include_children</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to also list delegate
+(subagent) children and compression continuations. Forks are
+listed either way. Omitted when <code>nil</code> (the server default is
+<code>false</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>title</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Only the session with this exact (trimmed)
+title. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>include_hidden</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to include hidden
+sessions. <strong>Honored only together with <code>title:</code></strong>; ignored
+otherwise. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>&lt;<span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>One page of sessions. Each row also
+carries <span class='object_link'><a href="../Entities/Session.html#last_active-instance_method" title="HermesAgent::Client::Entities::Session#last_active (method)">Entities::Session#last_active</a></span> and
+<span class='object_link'><a href="../Entities/Session.html#preview-instance_method" title="HermesAgent::Client::Entities::Session#preview (method)">Entities::Session#preview</a></span>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns a non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+75
+76
+77
+78
+79
+80
+81
+82
+83</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 75</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_list'>list</span><span class='lparen'>(</span><span class='label'>limit:</span> <span class='int'>50</span><span class='comma'>,</span> <span class='label'>offset:</span> <span class='int'>0</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>include_children:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>include_hidden:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_params'>params</span> <span class='op'>=</span> <span class='lbrace'>{</span>
+    <span class='label'>limit:</span> <span class='id identifier rubyid_limit'>limit</span><span class='comma'>,</span> <span class='label'>offset:</span> <span class='id identifier rubyid_offset'>offset</span><span class='comma'>,</span> <span class='label'>source:</span> <span class='id identifier rubyid_source'>source</span><span class='comma'>,</span>
+    <span class='label'>include_children:</span> <span class='id identifier rubyid_include_children'>include_children</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='label'>include_hidden:</span> <span class='id identifier rubyid_include_hidden'>include_hidden</span>
+  <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/api/sessions?</span><span class='embexpr_beg'>#{</span><span class='op'>::</span><span class='const'>URI</span><span class='period'>.</span><span class='id identifier rubyid_encode_www_form'>encode_www_form</span><span class='lparen'>(</span><span class='id identifier rubyid_params'>params</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_fetcher'>fetcher</span> <span class='op'>=</span> <span class='tlambda'>-&gt;</span><span class='lparen'>(</span><span class='id identifier rubyid_next_params'>next_params</span><span class='rparen'>)</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_list'>list</span><span class='lparen'>(</span><span class='op'>**</span><span class='id identifier rubyid_next_params'>next_params</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>entity_class:</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Session</a></span></span><span class='comma'>,</span> <span class='label'>params:</span> <span class='id identifier rubyid_params'>params</span><span class='comma'>,</span> <span class='label'>fetcher:</span> <span class='id identifier rubyid_fetcher'>fetcher</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="stream_chat-instance_method">
+  
+    #<strong>stream_chat</strong>(id, message:, instructions: nil, author: nil, model: nil, provider: nil, model_options: nil, **extra) {|event| ... } &#x21d2; <tt><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">Entities::SessionChatCompletion</a></span></tt>, ... 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Run one agent turn on an existing session, streaming it (<code>POST /api/sessions/{id}/chat/stream</code>). <strong>This makes an LLM call.</strong> The
+session is never created on demand: an unknown id raises
+<span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span> before the stream opens. The turn's context is
+loaded from the session's transcript, and the turn is appended to
+it.</p>
+<p>Every event is an <span class='object_link'><a href="../Entities/SessionChatEvent.html" title="HermesAgent::Client::Entities::SessionChatEvent (class)">Entities::SessionChatEvent</a></span>; read its
+<span class='object_link'><a href="../Entities/SessionChatEvent.html#event-instance_method" title="HermesAgent::Client::Entities::SessionChatEvent#event (method)">Entities::SessionChatEvent#event</a></span> name. A typical turn sends
+<code>run.started</code>, <code>message.started</code>, <code>assistant.delta</code> (text deltas),
+<code>tool.started</code> / <code>tool.completed</code> / <code>tool.failed</code>,
+<code>approval.request</code>, <code>assistant.completed</code> (the final text), then
+<code>run.completed</code>, <code>run.failed</code> or <code>run.cancelled</code> (or an <code>error</code>
+in their place), and always a closing <code>done</code>. Others can appear;
+see <span class='object_link'><a href="../Entities/SessionChatEvent.html" title="HermesAgent::Client::Entities::SessionChatEvent (class)">Entities::SessionChatEvent</a></span> for the full list.</p>
+<p>With a block, each event is yielded as it arrives and the turn's
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">Entities::SessionChatCompletion</a></span> is returned once the stream
+closes. Without a block, a <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span> is returned for the caller to
+iterate; its <span class='object_link'><a href="../Stream.html#result-instance_method" title="HermesAgent::Client::Stream#result (method)">Stream#result</a></span> is that completion. The completion is
+rebuilt from the events in the sync <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span> shape, plus
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#run_id-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#run_id (method)">Entities::SessionChatCompletion#run_id</a></span> (see
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#from_events-class_method" title="HermesAgent::Client::Entities::SessionChatCompletion.from_events (method)">Entities::SessionChatCompletion.from_events</a></span>). It is <code>nil</code> when the
+stream was cut short before the turn ended.</p>
+<p><strong><span class='object_link'><a href="../Entities/SessionChatCompletion.html#status-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#status (method)">Entities::SessionChatCompletion#status</a></span> is the failure signal.</strong>
+A failed or cancelled turn ends the stream normally, so nothing
+raises: check <span class='object_link'><a href="../Entities/SessionChatCompletion.html#completed%3F-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#completed? (method)">Entities::SessionChatCompletion#completed?</a></span>. A turn
+that raised sends an <code>error</code> event instead of the <code>run.*</code> event; it
+is yielded, and the completion is <code>&quot;failed&quot;</code> with
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#error-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#error (method)">Entities::SessionChatCompletion#error</a></span> set. The stream never
+reports <code>&quot;incomplete&quot;</code>: the server folds a partial turn into
+<code>&quot;failed&quot;</code>. The completion's
+<span class='object_link'><a href="../Entities/SessionChatCompletion.html#session_id-instance_method" title="HermesAgent::Client::Entities::SessionChatCompletion#session_id (method)">Entities::SessionChatCompletion#session_id</a></span> can differ from <code>id</code>
+when the server compressed the conversation mid-turn; send later
+turns to the returned id.</p>
+<p><strong>Approvals, stop and polling go through <span class='object_link'><a href="../../Client.html#runs-instance_method" title="HermesAgent::Client#runs (method)">HermesAgent::Client#runs</a></span></strong>, with the
+event's <span class='object_link'><a href="../Entities/SessionChatEvent.html#run_id-instance_method" title="HermesAgent::Client::Entities::SessionChatEvent#run_id (method)">Entities::SessionChatEvent#run_id</a></span>; there are no
+session-side controls:</p>
+<ul>
+<li>Answer an <code>approval.request</code> from inside the block, on the same
+client (each stream has its own connection):
+<code>client.runs.respond_approval(event.run_id, event.prompt, choice: &quot;deny&quot;)</code>. A denied command shows as <code>tool.failed</code>, and the
+turn goes on.</li>
+<li>Stop the turn with <code>client.runs.stop(event.run_id)</code>.</li>
+<li><strong>The stream is not resumable</strong>: <span class='object_link'><a href="Runs.html#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">Runs#stream_events</a></span>
+on its run id raises <span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span>. After a dropped connection,
+poll <code>client.runs.get(run_id)</code> or read <span class='object_link'><a href="#transcript-instance_method" title="HermesAgent::Client::Resources::Sessions#transcript (method)">#transcript</a></span>.</li>
+<li>Clarify prompts never reach this stream; one would show only in
+the run's <span class='object_link'><a href="../Entities/Run.html#pending_controls-instance_method" title="HermesAgent::Client::Entities::Run#pending_controls (method)">Entities::Run#pending_controls</a></span>.</li>
+</ul>
+<p><strong>Not idempotent.</strong> The server ignores <code>Idempotency-Key</code>, so a repeat
+call runs a second turn. This is a POST without an idempotency key,
+so it is retried only on <code>429</code> / <code>503</code> responses, never after a lost
+connection.</p>
+<p><strong>Don't mix with a Responses conversation.</strong> Context comes from the
+session's transcript, but a Responses turn chained onto the same
+session (<span class='object_link'><a href="Responses.html#create-instance_method" title="HermesAgent::Client::Resources::Responses#create (method)">Responses#create</a></span> with <code>previous_response_id:</code>
+or <code>conversation:</code>, or a <span class='object_link'><a href="../Conversation.html" title="HermesAgent::Client::Conversation (class)">Conversation</a></span>) reads the response store
+instead. Both write to the session, yet each sees a different
+history, so drive one session through one surface.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>message</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>Array&lt;Hash&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The user message (see <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>instructions</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A system message for <strong>this turn
+only</strong> (see <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>). Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>author</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Who sent the turn (see <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>). Omitted
+when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A model for this turn (see <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>).
+Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A provider for this turn (see
+<span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>). Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model_options</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Per-turn model options, passed
+through verbatim. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is
+(for example <code>require_model_lock</code>).</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Yield Parameters:</p>
+<ul class="yieldparam">
+  
+    <li>
+      
+        <span class='name'>event</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/SessionChatEvent.html" title="HermesAgent::Client::Entities::SessionChatEvent (class)">Entities::SessionChatEvent</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Each streamed event.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">Entities::SessionChatCompletion</a></span></tt>, <tt>nil</tt>, <tt><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The turn's
+result (or <code>nil</code> if the stream was cut short) when a block is
+given, otherwise the <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (<code>404 session_not_found</code>), before the stream opens.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the session has a non-API source, such as
+<code>&quot;cli&quot;</code> or <code>&quot;telegram&quot;</code>. The server answers <code>200</code> and refuses
+in-band, with an <code>error</code> event, so this is raised while the
+stream is consumed, after the opening events have been yielded.
+Its <span class='object_link'><a href="../APIError.html#status-instance_method" title="HermesAgent::Client::APIError#status (method)">APIError#status</a></span> is <code>200</code> and its <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> is
+<code>permission_denied</code>. No model call is made.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the gateway is draining or its storage is
+unavailable (<code>503</code>), after retries.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On invalid input (<code>400</code>; see <span class='object_link'><a href="#chat-instance_method" title="HermesAgent::Client::Resources::Sessions#chat (method)">#chat</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../RateLimitError.html" title="HermesAgent::Client::RateLimitError (class)">RateLimitError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the gateway is at its concurrency cap
+(<code>429</code>), after retries.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+485
+486
+487
+488
+489
+490
+491
+492
+493
+494
+495
+496
+497</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 485</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_stream_chat'>stream_chat</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>message:</span><span class='comma'>,</span> <span class='label'>instructions:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>author:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+                <span class='label'>model_options:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='id identifier rubyid_chat_body'>chat_body</span><span class='lparen'>(</span><span class='label'>message:</span> <span class='id identifier rubyid_message'>message</span><span class='comma'>,</span> <span class='label'>instructions:</span> <span class='id identifier rubyid_instructions'>instructions</span><span class='comma'>,</span> <span class='label'>author:</span> <span class='id identifier rubyid_author'>author</span><span class='comma'>,</span>
+                   <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='id identifier rubyid_model_options'>model_options</span><span class='comma'>,</span> <span class='label'>extra:</span> <span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_stream_post'>stream_post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>/chat/stream</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_stream'>stream</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>event_class:</span> <span class='const'>EventBuilder</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='label'>name_key:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>event</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_events'>events</span><span class='op'>|</span>
+    <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/SessionChatCompletion.html" title="HermesAgent::Client::Entities::SessionChatCompletion (class)">SessionChatCompletion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_from_events'><span class='object_link'><a href="../Entities/SessionChatCompletion.html#from_events-class_method" title="HermesAgent::Client::Entities::SessionChatCompletion.from_events (method)">from_events</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_events'>events</span><span class='rparen'>)</span>
+  <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='id identifier rubyid_stream'>stream</span> <span class='kw'>unless</span> <span class='id identifier rubyid_block'>block</span>
+
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_result'>result</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="transcript-instance_method">
+  
+    #<strong>transcript</strong>(id, limit: 500, offset: 0, order: :oldest, include_compacted: nil)  &#x21d2; <tt><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>&lt;<span class='object_link'><a href="../Entities/TranscriptMessage.html" title="HermesAgent::Client::Entities::TranscriptMessage (class)">Entities::TranscriptMessage</a></span>&gt;</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Read one page of a session's transcript (<code>GET /api/sessions/{id}/messages</code>). Makes exactly one request and returns
+one <span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>; use <span class='object_link'><a href="../Page.html#next_page-instance_method" title="HermesAgent::Client::Page#next_page (method)">Page#next_page</a></span> or <span class='object_link'><a href="../Page.html#auto_paging_each-instance_method" title="HermesAgent::Client::Page#auto_paging_each (method)">Page#auto_paging_each</a></span> to go
+further. Most transcripts fit the default 500-row page.</p>
+<p><strong>Rows in a page are always chronological</strong> (oldest first). <code>order</code>
+only picks which end of the transcript <code>offset</code> counts from:
+<code>:oldest</code> pages forward from the start, <code>:latest</code> reads the &quot;last N
+messages&quot; (and <span class='object_link'><a href="../Page.html#next_page-instance_method" title="HermesAgent::Client::Page#next_page (method)">Page#next_page</a></span> from it moves to older ones). A full
+walk with <span class='object_link'><a href="../Page.html#auto_paging_each-instance_method" title="HermesAgent::Client::Page#auto_paging_each (method)">Page#auto_paging_each</a></span> must start from an <code>:oldest</code> page;
+on a <code>:latest</code> page it raises <code>ArgumentError</code>.</p>
+<p>Rows are <span class='object_link'><a href="../Entities/TranscriptMessage.html" title="HermesAgent::Client::Entities::TranscriptMessage (class)">Entities::TranscriptMessage</a></span>s. Their ids are not contiguous,
+roles include `"session_meta"` (with `nil` content) and may grow, and
+<span class='object_link'><a href="../Entities/TranscriptMessage.html#display_kind-instance_method" title="HermesAgent::Client::Entities::TranscriptMessage#display_kind (method)">Entities::TranscriptMessage#display_kind</a></span> is unreliable for finding
+user turns. A fork holds its own copy of its parent's transcript;
+the transcript of a compressed conversation spans its ancestors, so
+rows can carry another session's id.</p>
+<p>The client always sends <code>limit</code>, <code>offset</code> and <code>order</code>, so the
+server's own defaults (whose order flips with whether <code>limit</code> is
+sent) never apply.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>limit</span>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>500</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The page size (default 500, the server's
+maximum; larger values are clamped to 500). A negative or
+non-integer value raises <code>400 invalid_pagination</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>offset</span>
+      
+      
+        <span class='type'>(<tt>Integer</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>0</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The number of rows to skip, counted from the
+end <code>order</code> picks (default 0).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>order</span>
+      
+      
+        <span class='type'>(<tt>Symbol</tt>, <tt>String</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>:oldest</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p><code>:oldest</code> (the default) or <code>:latest</code>.
+Not checked by the client: another value raises the server's
+<code>400 invalid_pagination</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>include_compacted</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to include rows
+compacted away by context compression. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span>&lt;<span class='object_link'><a href="../Entities/TranscriptMessage.html" title="HermesAgent::Client::Entities::TranscriptMessage (class)">Entities::TranscriptMessage</a></span>&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>One page of the
+transcript, with <span class='object_link'><a href="../Page.html#order-instance_method" title="HermesAgent::Client::Page#order (method)">Page#order</a></span> and <span class='object_link'><a href="../Page.html#returned-instance_method" title="HermesAgent::Client::Page#returned (method)">Page#returned</a></span>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (<code>404 session_not_found</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On an invalid <code>limit</code>, <code>offset</code> or <code>order</code>
+(<code>400 invalid_pagination</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+262
+263
+264
+265
+266
+267</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 262</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_transcript'>transcript</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>limit:</span> <span class='int'>500</span><span class='comma'>,</span> <span class='label'>offset:</span> <span class='int'>0</span><span class='comma'>,</span> <span class='label'>order:</span> <span class='symbol'>:oldest</span><span class='comma'>,</span> <span class='label'>include_compacted:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_params'>params</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>limit:</span> <span class='id identifier rubyid_limit'>limit</span><span class='comma'>,</span> <span class='label'>offset:</span> <span class='id identifier rubyid_offset'>offset</span><span class='comma'>,</span> <span class='label'>order:</span> <span class='id identifier rubyid_order'>order</span><span class='comma'>,</span> <span class='label'>include_compacted:</span> <span class='id identifier rubyid_include_compacted'>include_compacted</span><span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_content'>/messages?</span><span class='embexpr_beg'>#{</span><span class='op'>::</span><span class='const'>URI</span><span class='period'>.</span><span class='id identifier rubyid_encode_www_form'>encode_www_form</span><span class='lparen'>(</span><span class='id identifier rubyid_params'>params</span><span class='rparen'>)</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_fetcher'>fetcher</span> <span class='op'>=</span> <span class='tlambda'>-&gt;</span><span class='lparen'>(</span><span class='id identifier rubyid_next_params'>next_params</span><span class='rparen'>)</span> <span class='tlambeg'>{</span> <span class='id identifier rubyid_transcript'>transcript</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_next_params'>next_params</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../Page.html" title="HermesAgent::Client::Page (class)">Page</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>entity_class:</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/TranscriptMessage.html" title="HermesAgent::Client::Entities::TranscriptMessage (class)">TranscriptMessage</a></span></span><span class='comma'>,</span> <span class='label'>params:</span> <span class='id identifier rubyid_params'>params</span><span class='comma'>,</span> <span class='label'>fetcher:</span> <span class='id identifier rubyid_fetcher'>fetcher</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="update-instance_method">
+  
+    #<strong>update</strong>(id, title: nil, pinned: nil, archived: nil, hidden: nil, unread: nil, end_reason: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Update a session's metadata, or end it. Only the given fields
+change; with none, this is a no-op that returns the session.</p>
+<p>The server writes the fields <strong>one at a time, not atomically</strong>: a
+title conflict fails before anything is written, but a later failure
+can leave earlier fields applied.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The session id.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>title</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A new title, which must not be in use by
+another live session. <strong><code>&quot;&quot;</code> clears the title.</strong> Omitted when
+<code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>pinned</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to pin the session.
+<strong><code>pinned: true</code> also clears <code>hidden</code>.</strong> Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>archived</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to archive the session;
+archived sessions vanish from every <span class='object_link'><a href="#list-instance_method" title="HermesAgent::Client::Resources::Sessions#list (method)">#list</a></span> (unless also pinned),
+and <code>false</code> restores
+one. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>hidden</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to hide the session from the
+default <span class='object_link'><a href="#list-instance_method" title="HermesAgent::Client::Resources::Sessions#list (method)">#list</a></span>. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>unread</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether to mark the session unread.
+<strong>Write-only</strong>: the server accepts it but never returns it.
+Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>end_reason</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A non-empty string <strong>ends</strong> the
+session, setting <span class='object_link'><a href="../Entities/Session.html#ended_at-instance_method" title="HermesAgent::Client::Entities::Session#ended_at (method)">Entities::Session#ended_at</a></span>. The first value
+wins: a later one does not change it, <code>&quot;&quot;</code> does not clear it, and
+nothing un-ends a session. Omitted when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is.
+The server currently rejects any field it does not know with
+<code>400 unsupported_session_field</code>.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Entities::Session</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The updated session.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such session exists (checked before the
+body).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>On invalid input (<code>400</code>): a title already in
+use (<code>invalid_title</code>), a non-boolean flag
+(<code>invalid_session_field</code>), or an unknown field
+(<code>unsupported_session_field</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+187
+188
+189
+190
+191
+192
+193
+194</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/sessions.rb', line 187</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_update'>update</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='label'>title:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>pinned:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>archived:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>hidden:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>unread:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>end_reason:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span>
+    <span class='label'>title:</span> <span class='id identifier rubyid_title'>title</span><span class='comma'>,</span> <span class='label'>pinned:</span> <span class='id identifier rubyid_pinned'>pinned</span><span class='comma'>,</span> <span class='label'>archived:</span> <span class='id identifier rubyid_archived'>archived</span><span class='comma'>,</span>
+    <span class='label'>hidden:</span> <span class='id identifier rubyid_hidden'>hidden</span><span class='comma'>,</span> <span class='label'>unread:</span> <span class='id identifier rubyid_unread'>unread</span><span class='comma'>,</span> <span class='label'>end_reason:</span> <span class='id identifier rubyid_end_reason'>end_reason</span>
+  <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span>
+  <span class='id identifier rubyid_body'>body</span><span class='period'>.</span><span class='id identifier rubyid_merge!'>merge!</span><span class='lparen'>(</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Session.html" title="HermesAgent::Client::Entities::Session (class)">Session</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_patch'>patch</span><span class='lparen'>(</span><span class='id identifier rubyid_session_path'>session_path</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>session</span><span class='tstring_end'>&quot;</span></span><span class='rbracket'>]</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
+
+</div>
+
+      <div id="footer">
+  Generated on Mon Dec 21 21:59:58 2026 by
+  <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
+  0.9.47 (ruby-4.0.10).
+</div>
+
+    </div>
+  </body>
+</html>

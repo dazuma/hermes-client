@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>
+  Class: HermesAgent::Client::Resources::Chat
+  
+    &mdash; HermesAgent::Client
+  
+</title>
+
+  <link rel="stylesheet" href="../../../css/style.css" type="text/css">
+
+  <link rel="stylesheet" href="../../../css/common.css" type="text/css">
+
+<script type="text/javascript">
+  pathId = "HermesAgent::Client::Resources::Chat";
+  relpath = '../../../';
+</script>
+
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/jquery.js"></script>
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/app.js"></script>
+
+
+  </head>
+  <body>
+    <div id="main_progress" aria-hidden="true"></div>
+
+    <div class="nav_wrap">
+      <iframe id="nav" src="../../../class_list.html?1"></iframe>
+      <div id="resizer"></div>
+    </div>
+
+    <div id="main" tabindex="-1">
+      <div id="header">
+        <div id="menu">
+  
+    <a href="../../../_index.html">Index (C)</a> &raquo;
+    <span class='title'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../Resources.html" title="HermesAgent::Client::Resources (module)">Resources</a></span></span>
+     &raquo; 
+    <span class="title">Chat</span>
+  
+</div>
+
+        <div id="search">
+  
+    <a class="full_list_link" id="class_list_link"
+        href="../../../class_list.html">
+
+        <svg width="24" height="24">
+          <rect x="0" y="4" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="12" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="20" width="24" height="4" rx="1" ry="1"></rect>
+        </svg>
+    </a>
+  
+</div>
+        <div class="clear"></div>
+      </div>
+
+      <div id="content"><h1>Class: HermesAgent::Client::Resources::Chat
+  
+  
+  
+</h1>
+<div class="box_info">
+  
+  <dl>
+    <dt>Inherits:</dt>
+    <dd>
+      <span class="inheritName">Object</span>
+      
+        <ul class="fullTree">
+          <li>Object</li>
+          
+            <li class="next">HermesAgent::Client::Resources::Chat</li>
+          
+        </ul>
+        <a href="#" class="inheritanceTree">show all</a>
+      
+    </dd>
+  </dl>
+  
+
+  
+  
+  
+  
+  
+
+  
+
+  
+  <dl>
+    <dt>Defined in:</dt>
+    <dd>lib/hermes_agent/client/resources/chat.rb
+</dd>
+  </dl>
+  
+</div>
+
+<h2>Overview</h2><div class="docstring">
+  <div class="discussion">
+    <p>The chat resource: OpenAI-compatible chat completions
+(<code>POST /v1/chat/completions</code>). This endpoint is stateless — each call
+is independent — and, on a server configured with an API key, requires
+a bearer token (see <span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">HermesAgent::Client</a></span> / <span class='object_link'><a href="../Configuration.html" title="HermesAgent::Client::Configuration (class)">Configuration</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+  
+    <h2>
+      Constant Summary
+      <small><a href="#" class="constants_summary_toggle">collapse</a></small>
+    </h2>
+
+    <dl class="constants">
+      
+        <dt id="TOOL_PROGRESS_EVENT-constant" class="">TOOL_PROGRESS_EVENT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The SSE <code>event:</code> name of the server's custom tool-progress frames,
+which are routed to <span class='object_link'><a href="../Entities/ChatToolProgress.html" title="HermesAgent::Client::Entities::ChatToolProgress (class)">Entities::ChatToolProgress</a></span> rather than treated
+as completion chunks.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>hermes.tool.progress</span><span class='tstring_end'>&quot;</span></span></pre></dd>
+      
+        <dt id="STATUS_EVENT-constant" class="">STATUS_EVENT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The SSE <code>event:</code> name of the server's status notices, which are routed
+to <span class='object_link'><a href="../Entities/StreamStatus.html" title="HermesAgent::Client::Entities::StreamStatus (class)">Entities::StreamStatus</a></span>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>hermes.status</span><span class='tstring_end'>&quot;</span></span></pre></dd>
+      
+        <dt id="APPROVAL_REQUEST_EVENT-constant" class="">APPROVAL_REQUEST_EVENT =
+          <div class="docstring">
+  <div class="discussion">
+    <p>The SSE <code>event:</code> name of the server's approval prompts, which are
+routed to <span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">Entities::ChatApprovalRequest</a></span>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>approval.request</span><span class='tstring_end'>&quot;</span></span></pre></dd>
+      
+    </dl>
+  
+
+
+
+
+
+
+
+  
+    <h2>
+      Instance Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#create-instance_method" title="#create (instance method)">#<strong>create</strong>(messages:, model: nil, provider: nil, model_options: nil, session_id: nil, session_key: nil, idempotency_key: nil, **extra)  &#x21d2; Entities::ChatCompletion </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Create a chat completion.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#stream_create-instance_method" title="#stream_create (instance method)">#<strong>stream_create</strong>(messages:, model: nil, provider: nil, model_options: nil, session_id: nil, session_key: nil, idempotency_key: nil, **extra) {|event| ... } &#x21d2; Entities::ChatCompletion, Stream </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Create a chat completion, streaming the response.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
+  
+
+
+
+  <div id="instance_method_details" class="method_details_list">
+    <h2>Instance Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="create-instance_method">
+  
+    #<strong>create</strong>(messages:, model: nil, provider: nil, model_options: nil, session_id: nil, session_key: nil, idempotency_key: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">Entities::ChatCompletion</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Create a chat completion.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>messages</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;Hash&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The OpenAI-style message array. Each
+message is a hash such as <code>{role: &quot;user&quot;, content: &quot;…&quot;}</code>;
+content may include <code>image_url</code> parts for inline images.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Selects a configured <code>model_routes</code> alias for
+this turn. A bare model name is honored only when the server enables
+<code>direct_model_requests</code>; otherwise it is ignored and the server's
+configured model is used. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Selects a configured provider for this
+turn. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model_options</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Per-turn model options, passed through
+verbatim. Documented keys: <code>reasoning</code>, <code>reasoning_effort</code>,
+<code>service_tier</code>, and <code>fast</code>. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A session id to continue, sent as the
+<code>X-Hermes-Session-ID</code> request header. When omitted, the server
+generates a fresh one (returned on <span class='object_link'><a href="../Entities/SessionHeaders.html#session_id-instance_method" title="HermesAgent::Client::Entities::SessionHeaders#session_id (method)">Entities::SessionHeaders#session_id</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A session key, sent as the
+<code>X-Hermes-Session-Key</code> request header.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>idempotency_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>An idempotency key, sent as the
+<code>Idempotency-Key</code> request header. Keys are durable on the server
+(they survive a restart, and no expiry is documented). A repeat
+call with the same key and payload <strong>replays</strong> the first result
+with no new model call. The replay is <strong>transparent</strong>: it carries
+no replay signal, and its <code>id</code> and <code>created</code> are freshly
+generated, so the client cannot tell a replay from a fresh
+result. Streaming and non-streaming chat share one record, so a
+key first used here replays on <span class='object_link'><a href="#stream_create-instance_method" title="HermesAgent::Client::Resources::Chat#stream_create (method)">#stream_create</a></span> and vice versa.
+Reusing a key with a different payload raises <span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span>.
+Reuse a key only to retry the same request. Passing a key also
+makes the call retryable after a dropped connection or timeout
+(see <span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields (e.g. sampling
+parameters) merged into the body as-is.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">Entities::ChatCompletion</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The completion, carrying the
+session headers returned by the server. A partial turn that still
+produced text (e.g. truncated output, or an exhausted iteration
+budget) is returned, not raised: check its
+<span class='object_link'><a href="../Entities/ChatCompletion.html#hermes-instance_method" title="HermesAgent::Client::Entities::ChatCompletion#hermes (method)">Entities::ChatCompletion#hermes</a></span> (set only when the turn did not
+complete cleanly) and its choice's <code>finish_reason</code>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>admission_conflict</code> if
+<code>idempotency_key</code> was already used with a different payload.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#status-instance_method" title="HermesAgent::Client::APIError#status (method)">APIError#status</a></span> <code>502</code> and <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span>
+<code>agent_incomplete</code> if the turn failed or was cut short without
+producing any text. The outcome flags are in the error payload's
+<code>hermes</code> object (<code>error.error[&quot;hermes&quot;]</code>). A <code>502</code> is not retried.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+94
+95
+96
+97
+98
+99
+100
+101
+102</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/chat.rb', line 94</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_create'>create</span><span class='lparen'>(</span><span class='label'>messages:</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+           <span class='label'>session_id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>idempotency_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>messages:</span> <span class='id identifier rubyid_messages'>messages</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='id identifier rubyid_model_options'>model_options</span><span class='rbrace'>}</span>
+         <span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span><span class='period'>.</span><span class='id identifier rubyid_merge'>merge</span><span class='lparen'>(</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_headers'>headers</span> <span class='op'>=</span> <span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_request_headers'>request_headers</span><span class='lparen'>(</span><span class='label'>session_id:</span> <span class='id identifier rubyid_session_id'>session_id</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='id identifier rubyid_session_key'>session_key</span><span class='comma'>,</span>
+                                 <span class='label'>idempotency_key:</span> <span class='id identifier rubyid_idempotency_key'>idempotency_key</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/chat/completions</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>headers:</span> <span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">ChatCompletion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='op'>**</span><span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_session_headers'>session_headers</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="stream_create-instance_method">
+  
+    #<strong>stream_create</strong>(messages:, model: nil, provider: nil, model_options: nil, session_id: nil, session_key: nil, idempotency_key: nil, **extra) {|event| ... } &#x21d2; <tt><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">Entities::ChatCompletion</a></span></tt>, <tt><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Create a chat completion, streaming the response.</p>
+<p>Besides the text <span class='object_link'><a href="../Entities/ChatCompletionChunk.html" title="HermesAgent::Client::Entities::ChatCompletionChunk (class)">Entities::ChatCompletionChunk</a></span>s, the server
+interleaves named frames. Each is surfaced as its own event class and
+is never folded into the assembled completion:</p>
+<ul>
+<li><code>hermes.tool.progress</code> → <span class='object_link'><a href="../Entities/ChatToolProgress.html" title="HermesAgent::Client::Entities::ChatToolProgress (class)">Entities::ChatToolProgress</a></span>, while the
+server agent executes a tool.</li>
+<li><code>approval.request</code> → <span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">Entities::ChatApprovalRequest</a></span>, when the
+agent tries a dangerous command and the turn waits for an answer.
+Answer it with <span class='object_link'><a href="Runs.html#respond_approval-instance_method" title="HermesAgent::Client::Resources::Runs#respond_approval (method)">Runs#respond_approval</a></span> from inside the
+block, on the same client (see <span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">Entities::ChatApprovalRequest</a></span>).</li>
+<li><code>hermes.status</code> → <span class='object_link'><a href="../Entities/StreamStatus.html" title="HermesAgent::Client::Entities::StreamStatus (class)">Entities::StreamStatus</a></span>, a server lifecycle or
+warning notice.</li>
+<li>Any other name → a plain <span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">Entity</a></span> (read it via <span class='object_link'><a href="../Entity.html#to_h-instance_method" title="HermesAgent::Client::Entity#to_h (method)">Entity#to_h</a></span> /
+<span class='object_link'><a href="../Entity.html#[]-instance_method" title="HermesAgent::Client::Entity#[] (method)">Entity#[]</a></span>), so a frame added by a newer server passes through
+rather than being misread as a chunk.</li>
+</ul>
+<p>With a block, each event is yielded as it arrives and the assembled
+<span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">Entities::ChatCompletion</a></span> is returned once the stream closes. Without
+a block, a <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span> is returned for the caller to iterate; its
+<span class='object_link'><a href="../Stream.html#result-instance_method" title="HermesAgent::Client::Stream#result (method)">Stream#result</a></span> is the assembled completion.</p>
+<p>Reasoning, when the model emits it, arrives on its own chunks
+(<span class='object_link'><a href="../Entities/ChatCompletionChunk.html#reasoning_delta-instance_method" title="HermesAgent::Client::Entities::ChatCompletionChunk#reasoning_delta (method)">Entities::ChatCompletionChunk#reasoning_delta</a></span>) and is assembled
+into the message's <code>reasoning_content</code>, apart from the reply text.</p>
+<p>An in-band turn failure does <strong>not</strong> raise (the one exception is an
+<code>AuthorityRefusal</code>, normally an idempotency key conflict; see below). The stream ends normally, and
+the failure is reported on the assembled completion: check its
+<span class='object_link'><a href="../Entities/ChatCompletion.html#hermes-instance_method" title="HermesAgent::Client::Entities::ChatCompletion#hermes (method)">Entities::ChatCompletion#hermes</a></span>, <span class='object_link'><a href="../Entities/ChatCompletion.html#error-instance_method" title="HermesAgent::Client::Entities::ChatCompletion#error (method)">Entities::ChatCompletion#error</a></span>,
+and the choice's <code>finish_reason</code> (anything but <code>&quot;stop&quot;</code>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>messages</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;Hash&gt;</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The OpenAI-style message array (see
+<span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A model to use for this turn (see
+<span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>). Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A provider to use for this turn (see
+<span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>). Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model_options</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Per-turn model options (see
+<span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>). Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A session id to continue, sent as the
+<code>X-Hermes-Session-ID</code> request header (see <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A session key, sent as the
+<code>X-Hermes-Session-Key</code> request header (see <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>idempotency_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>An idempotency key, sent as the
+<code>Idempotency-Key</code> request header. Streaming and non-streaming chat
+share one record, so a key first used by <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span> replays here
+and vice versa (see <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Chat#create (method)">#create</a></span> for the full replay semantics). A
+replayed stream carries the whole text in a single content chunk
+and has no tool-progress events. Reusing a key with a different
+payload raises <span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span> <strong>mid-stream</strong> (see below). Passing
+a key also makes the call retryable after a dropped connection or
+timeout, until the stream opens (see <span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged into the
+body as-is.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Yield Parameters:</p>
+<ul class="yieldparam">
+  
+    <li>
+      
+        <span class='name'>event</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/ChatCompletionChunk.html" title="HermesAgent::Client::Entities::ChatCompletionChunk (class)">Entities::ChatCompletionChunk</a></span></tt>, <tt><span class='object_link'><a href="../Entities/ChatToolProgress.html" title="HermesAgent::Client::Entities::ChatToolProgress (class)">Entities::ChatToolProgress</a></span></tt>, <tt><span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">Entities::ChatApprovalRequest</a></span></tt>, <tt><span class='object_link'><a href="../Entities/StreamStatus.html" title="HermesAgent::Client::Entities::StreamStatus (class)">Entities::StreamStatus</a></span></tt>, <tt><span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">Entity</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Each streamed event: a text chunk, a tool-progress frame, an
+approval prompt, a status notice, or an unrecognized named frame.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">Entities::ChatCompletion</a></span></tt>, <tt><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The assembled completion
+(carrying the server's session headers) when a block is given,
+otherwise the <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>admission_conflict</code> if
+<code>idempotency_key</code> was already used with a different payload. The
+server reports this in-band on a <code>200</code> stream rather than as a
+<code>409</code>, so it is raised while the stream is consumed, after the
+opening role chunk has already been yielded (block form) or
+returned by <code>each</code> (enumerator form). Its <span class='object_link'><a href="../APIError.html#status-instance_method" title="HermesAgent::Client::APIError#status (method)">APIError#status</a></span> is
+<code>200</code>. The rule keys on the chunk's error type
+(<code>AuthorityRefusal</code>), so another in-band refusal of that type,
+rare in practice, raises it too with its own reason as the
+<span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+180
+181
+182
+183
+184
+185
+186
+187
+188
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203
+204
+205</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/chat.rb', line 180</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_stream_create'>stream_create</span><span class='lparen'>(</span><span class='label'>messages:</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+                  <span class='label'>session_id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>idempotency_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>messages:</span> <span class='id identifier rubyid_messages'>messages</span><span class='comma'>,</span> <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='id identifier rubyid_model_options'>model_options</span><span class='rbrace'>}</span>
+         <span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span><span class='period'>.</span><span class='id identifier rubyid_merge'>merge</span><span class='lparen'>(</span><span class='label'>stream:</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_headers'>headers</span> <span class='op'>=</span> <span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_request_headers'>request_headers</span><span class='lparen'>(</span><span class='label'>session_id:</span> <span class='id identifier rubyid_session_id'>session_id</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='id identifier rubyid_session_key'>session_key</span><span class='comma'>,</span>
+                                 <span class='label'>idempotency_key:</span> <span class='id identifier rubyid_idempotency_key'>idempotency_key</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_stream_post'>stream_post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/chat/completions</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>headers:</span> <span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_session'>session</span> <span class='op'>=</span> <span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_session_headers'>session_headers</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_chunk_builder'>chunk_builder</span> <span class='op'>=</span> <span class='const'>ChunkBuilder</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_event_class'>event_class</span> <span class='op'>=</span> <span class='id identifier rubyid_lambda'>lambda</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_name'>name</span><span class='op'>|</span>
+    <span class='kw'>case</span> <span class='id identifier rubyid_name'>name</span>
+    <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="#TOOL_PROGRESS_EVENT-constant" title="HermesAgent::Client::Resources::Chat::TOOL_PROGRESS_EVENT (constant)">TOOL_PROGRESS_EVENT</a></span></span> <span class='kw'>then</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/ChatToolProgress.html" title="HermesAgent::Client::Entities::ChatToolProgress (class)">ChatToolProgress</a></span></span>
+    <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="#STATUS_EVENT-constant" title="HermesAgent::Client::Resources::Chat::STATUS_EVENT (constant)">STATUS_EVENT</a></span></span> <span class='kw'>then</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/StreamStatus.html" title="HermesAgent::Client::Entities::StreamStatus (class)">StreamStatus</a></span></span>
+    <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="#APPROVAL_REQUEST_EVENT-constant" title="HermesAgent::Client::Resources::Chat::APPROVAL_REQUEST_EVENT (constant)">APPROVAL_REQUEST_EVENT</a></span></span> <span class='kw'>then</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">ChatApprovalRequest</a></span></span>
+    <span class='kw'>when</span> <span class='kw'>nil</span> <span class='kw'>then</span> <span class='id identifier rubyid_chunk_builder'>chunk_builder</span>
+    <span class='kw'>else</span> <span class='const'><span class='object_link'><a href="../Entity.html" title="HermesAgent::Client::Entity (class)">Entity</a></span></span>
+    <span class='kw'>end</span>
+  <span class='kw'>end</span>
+  <span class='id identifier rubyid_stream'>stream</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>event_class:</span> <span class='id identifier rubyid_event_class'>event_class</span><span class='comma'>,</span> <span class='label'>terminator:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[DONE]</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_events'>events</span><span class='op'>|</span>
+    <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/ChatCompletion.html" title="HermesAgent::Client::Entities::ChatCompletion (class)">ChatCompletion</a></span></span><span class='period'>.</span><span class='id identifier rubyid_from_chunks'><span class='object_link'><a href="../Entities/ChatCompletion.html#from_chunks-class_method" title="HermesAgent::Client::Entities::ChatCompletion.from_chunks (method)">from_chunks</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_events'>events</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_session'>session</span><span class='rparen'>)</span>
+  <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='id identifier rubyid_stream'>stream</span> <span class='kw'>unless</span> <span class='id identifier rubyid_block'>block</span>
+
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_result'>result</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
+
+</div>
+
+      <div id="footer">
+  Generated on Mon Dec 21 21:59:57 2026 by
+  <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
+  0.9.47 (ruby-4.0.10).
+</div>
+
+    </div>
+  </body>
+</html>

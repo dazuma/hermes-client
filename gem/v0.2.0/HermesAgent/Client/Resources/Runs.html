@@ -1,0 +1,1797 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>
+  Class: HermesAgent::Client::Resources::Runs
+  
+    &mdash; HermesAgent::Client
+  
+</title>
+
+  <link rel="stylesheet" href="../../../css/style.css" type="text/css">
+
+  <link rel="stylesheet" href="../../../css/common.css" type="text/css">
+
+<script type="text/javascript">
+  pathId = "HermesAgent::Client::Resources::Runs";
+  relpath = '../../../';
+</script>
+
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/jquery.js"></script>
+
+  <script type="text/javascript" charset="utf-8" src="../../../js/app.js"></script>
+
+
+  </head>
+  <body>
+    <div id="main_progress" aria-hidden="true"></div>
+
+    <div class="nav_wrap">
+      <iframe id="nav" src="../../../class_list.html?1"></iframe>
+      <div id="resizer"></div>
+    </div>
+
+    <div id="main" tabindex="-1">
+      <div id="header">
+        <div id="menu">
+  
+    <a href="../../../_index.html">Index (R)</a> &raquo;
+    <span class='title'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span> &raquo; <span class='title'><span class='object_link'><a href="../Resources.html" title="HermesAgent::Client::Resources (module)">Resources</a></span></span>
+     &raquo; 
+    <span class="title">Runs</span>
+  
+</div>
+
+        <div id="search">
+  
+    <a class="full_list_link" id="class_list_link"
+        href="../../../class_list.html">
+
+        <svg width="24" height="24">
+          <rect x="0" y="4" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="12" width="24" height="4" rx="1" ry="1"></rect>
+          <rect x="0" y="20" width="24" height="4" rx="1" ry="1"></rect>
+        </svg>
+    </a>
+  
+</div>
+        <div class="clear"></div>
+      </div>
+
+      <div id="content"><h1>Class: HermesAgent::Client::Resources::Runs
+  
+  
+  
+</h1>
+<div class="box_info">
+  
+  <dl>
+    <dt>Inherits:</dt>
+    <dd>
+      <span class="inheritName">Object</span>
+      
+        <ul class="fullTree">
+          <li>Object</li>
+          
+            <li class="next">HermesAgent::Client::Resources::Runs</li>
+          
+        </ul>
+        <a href="#" class="inheritanceTree">show all</a>
+      
+    </dd>
+  </dl>
+  
+
+  
+  
+  
+  
+  
+
+  
+
+  
+  <dl>
+    <dt>Defined in:</dt>
+    <dd>lib/hermes_agent/client/resources/runs.rb
+</dd>
+  </dl>
+  
+</div>
+
+<h2>Overview</h2><div class="docstring">
+  <div class="discussion">
+    <p>The runs resource: the Runs API (<code>/v1/runs</code>) for long-running agent
+runs. Unlike chat completions and the Responses API, a run is
+<strong>server-side asynchronous</strong>: <span class='object_link'><a href="#create-instance_method" title="HermesAgent::Client::Resources::Runs#create (method)">#create</a></span> returns immediately (HTTP <code>202</code>)
+with a minimal <span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span> carrying its <code>run_id</code>, <code>status</code>, and
+<span class='object_link'><a href="../Entities/Run.html#replayed%3F-instance_method" title="HermesAgent::Client::Entities::Run#replayed? (method)">Entities::Run#replayed?</a></span>,
+and progress is tracked by polling <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> or by subscribing to its
+event stream with <span class='object_link'><a href="#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">#stream_events</a></span>. On a server configured with an API
+key, these calls require a bearer token (see <span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">HermesAgent::Client</a></span> / <span class='object_link'><a href="../Configuration.html" title="HermesAgent::Client::Configuration (class)">Configuration</a></span>).</p>
+<p>A live run is controlled with <span class='object_link'><a href="#stop-instance_method" title="HermesAgent::Client::Resources::Runs#stop (method)">#stop</a></span>, <span class='object_link'><a href="#steer-instance_method" title="HermesAgent::Client::Resources::Runs#steer (method)">#steer</a></span>, and the prompt
+answers <span class='object_link'><a href="#respond_approval-instance_method" title="HermesAgent::Client::Resources::Runs#respond_approval (method)">#respond_approval</a></span> and <span class='object_link'><a href="#respond_clarify-instance_method" title="HermesAgent::Client::Resources::Runs#respond_clarify (method)">#respond_clarify</a></span>; a run left
+<code>&quot;unknown&quot;</code> by a gateway restart is settled with <span class='object_link'><a href="#resolve_unknown-instance_method" title="HermesAgent::Client::Resources::Runs#resolve_unknown (method)">#resolve_unknown</a></span>.</p>
+<p>A run's status is read from its durable admission record, so <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span>
+keeps working after the in-memory run record is evicted. Its event
+buffer is shorter-lived: see <span class='object_link'><a href="#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">#stream_events</a></span>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+
+
+
+
+
+
+  
+    <h2>
+      Instance Method Summary
+      <small><a href="#" class="summary_toggle">collapse</a></small>
+    </h2>
+
+    <ul class="summary">
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#create-instance_method" title="#create (instance method)">#<strong>create</strong>(input:, instructions: nil, conversation_history: nil, previous_response_id: nil, session_id: nil, model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)  &#x21d2; Entities::Run </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Start a run.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#get-instance_method" title="#get (instance method)">#<strong>get</strong>(run_id)  &#x21d2; Entities::Run </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Retrieve a run by id, to poll its progress and status.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#resolve_unknown-instance_method" title="#resolve_unknown (instance method)">#<strong>resolve_unknown</strong>(run)  &#x21d2; Entities::RunUnknownResolution </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Settle a run whose status is <code>&quot;unknown&quot;</code>: its admission was lost in a gateway restart.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#respond_approval-instance_method" title="#respond_approval (instance method)">#<strong>respond_approval</strong>(run_id, prompt, choice:)  &#x21d2; Entities::RunPromptResponse </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Answer a pending approval <strong>prompt</strong>: a gated dangerous command that has parked the run at <code>waiting_for_approval</code>.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#respond_clarify-instance_method" title="#respond_clarify (instance method)">#<strong>respond_clarify</strong>(run_id, prompt, answer:)  &#x21d2; Entities::RunPromptResponse </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Answer a pending clarify <strong>prompt</strong>: a question the agent has asked the caller.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#steer-instance_method" title="#steer (instance method)">#<strong>steer</strong>(run_id, text)  &#x21d2; true </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Steer a running run: inject guidance text into the turn without stopping it.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#stop-instance_method" title="#stop (instance method)">#<strong>stop</strong>(run_id)  &#x21d2; Entities::Run </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Request that a run stop.</p></div></span>
+  
+</li>
+
+      
+        <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#stream_events-instance_method" title="#stream_events (instance method)">#<strong>stream_events</strong>(run_id, after: nil) {|event| ... } &#x21d2; Entities::RunEvent, ... </a>
+    
+
+    
+  </span>
+  
+  
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Stream a run's events as they occur (its tool-call progress, token deltas, approval and clarify prompts, and lifecycle), following the block-or-enumerator pattern.</p></div></span>
+  
+</li>
+
+      
+    </ul>
+    
+  
+
+
+
+  <div id="instance_method_details" class="method_details_list">
+    <h2>Instance Method Details</h2>
+
+    
+      <div class="method_details first">
+  <h3 class="signature first" id="create-instance_method">
+  
+    #<strong>create</strong>(input:, instructions: nil, conversation_history: nil, previous_response_id: nil, session_id: nil, model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil, **extra)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Start a run.</p>
+<p>Returns as soon as the run is accepted; the returned <span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span>
+carries only its <code>run_id</code>, <span class='object_link'><a href="../Entities/Run.html#replayed%3F-instance_method" title="HermesAgent::Client::Entities::Run#replayed? (method)">Entities::Run#replayed?</a></span>, and an initial
+<code>status</code> of <code>&quot;started&quot;</code> (or, on an idempotent replay, the original
+run's current status). Poll <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> with that id to follow the run to
+a terminal status.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>input</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The user prompt (required).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>instructions</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A system directive layered over the
+agent prompt. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>conversation_history</span>
+      
+      
+        <span class='type'>(<tt>Array&lt;Hash&gt;</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Prior turns as an
+OpenAI-style message array (<code>[{role:, content:}, …]</code>), loaded into
+the run's context. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>previous_response_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The id of a stored
+<code>/v1/responses</code> response whose context should be loaded into the
+run. An unknown id is silently ignored (no error). Omitted from the
+request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Selects the session the run belongs
+to; an existing session's stored history is loaded into the run.
+The server resolves the session from this, else the chained
+response's session, else the <code>session_key</code> conversation, else the
+run id. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Selects a configured <code>model_routes</code> alias for
+this run. A bare model name is honored only when the server enables
+<code>direct_model_requests</code>; otherwise it is ignored and the server's
+configured model is used. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>provider</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Selects a configured provider for this
+run. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>model_options</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Per-run model options, passed through
+verbatim. Documented keys: <code>reasoning</code>, <code>reasoning_effort</code>,
+<code>service_tier</code>, and <code>fast</code>. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>session_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>A session key, sent as the
+<code>X-Hermes-Session-Key</code> request header. When no <code>session_id</code> is
+given (and no chained response supplies one), it selects that
+conversation's session. Omitted from the request when <code>nil</code>.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>idempotency_key</span>
+      
+      
+        <span class='type'>(<tt>String</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>An idempotency key, sent as the
+<code>Idempotency-Key</code> request header. The server keeps run keys for
+24 hours (see <span class='object_link'><a href="../Entities/Features.html#runs_idempotency-instance_method" title="HermesAgent::Client::Entities::Features#runs_idempotency (method)">Entities::Features#runs_idempotency</a></span>). A repeat
+call with the same key and payload starts no new run: it returns
+the <strong>original</strong> <code>run_id</code> with that run's <strong>current</strong> status, and
+the body's <code>replayed</code> field is <code>true</code>. Reusing a key with a
+different payload raises <span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span>. Reuse a key only to
+retry the same request. Passing a key also makes the call
+retryable after a dropped connection or timeout (see
+<span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>extra</span>
+      
+      
+        <span class='type'>(<tt>Hash</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Additional request-body fields merged in as-is.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The accepted run (minimal: <code>run_id</code>, <code>status</code>,
+and <span class='object_link'><a href="../Entities/Run.html#replayed%3F-instance_method" title="HermesAgent::Client::Entities::Run#replayed? (method)">Entities::Run#replayed?</a></span>), with
+<span class='object_link'><a href="../Entities/Run.html#session_key-instance_method" title="HermesAgent::Client::Entities::Run#session_key (method)">Entities::Run#session_key</a></span> set from the echoed
+<code>X-Hermes-Session-Key</code> header when a <code>session_key</code> was sent.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>idempotency_key_conflict</code>
+if <code>idempotency_key</code> was already used with a different payload.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../RateLimitError.html" title="HermesAgent::Client::RateLimitError (class)">RateLimitError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server's cap on concurrent runs is
+reached (<code>429</code>). The client retries it first (see
+<span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+97
+98
+99
+100
+101
+102
+103
+104
+105
+106
+107
+108
+109
+110
+111
+112
+113</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 97</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_create'>create</span><span class='lparen'>(</span><span class='label'>input:</span><span class='comma'>,</span> <span class='label'>instructions:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>conversation_history:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+           <span class='label'>previous_response_id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>session_id:</span> <span class='kw'>nil</span><span class='comma'>,</span>
+           <span class='label'>model:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>provider:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>model_options:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>idempotency_key:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>**</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span>
+    <span class='label'>input:</span> <span class='id identifier rubyid_input'>input</span><span class='comma'>,</span>
+    <span class='label'>instructions:</span> <span class='id identifier rubyid_instructions'>instructions</span><span class='comma'>,</span>
+    <span class='label'>conversation_history:</span> <span class='id identifier rubyid_conversation_history'>conversation_history</span><span class='comma'>,</span>
+    <span class='label'>previous_response_id:</span> <span class='id identifier rubyid_previous_response_id'>previous_response_id</span><span class='comma'>,</span>
+    <span class='label'>session_id:</span> <span class='id identifier rubyid_session_id'>session_id</span><span class='comma'>,</span>
+    <span class='label'>model:</span> <span class='id identifier rubyid_model'>model</span><span class='comma'>,</span>
+    <span class='label'>provider:</span> <span class='id identifier rubyid_provider'>provider</span><span class='comma'>,</span>
+    <span class='label'>model_options:</span> <span class='id identifier rubyid_model_options'>model_options</span><span class='comma'>,</span>
+  <span class='rbrace'>}</span><span class='period'>.</span><span class='id identifier rubyid_compact'>compact</span><span class='period'>.</span><span class='id identifier rubyid_merge'>merge</span><span class='lparen'>(</span><span class='id identifier rubyid_extra'>extra</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_headers'>headers</span> <span class='op'>=</span> <span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_request_headers'>request_headers</span><span class='lparen'>(</span><span class='label'>session_key:</span> <span class='id identifier rubyid_session_key'>session_key</span><span class='comma'>,</span> <span class='label'>idempotency_key:</span> <span class='id identifier rubyid_idempotency_key'>idempotency_key</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>headers:</span> <span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Run</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>session_key:</span> <span class='const'>Util</span><span class='period'>.</span><span class='id identifier rubyid_session_headers'>session_headers</span><span class='lparen'>(</span><span class='id identifier rubyid_result'>result</span><span class='period'>.</span><span class='id identifier rubyid_headers'>headers</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='symbol'>:session_key</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="get-instance_method">
+  
+    #<strong>get</strong>(run_id)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Retrieve a run by id, to poll its progress and status.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>).</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The current run state.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists (or it was evicted).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+123
+124
+125</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 123</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Run</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="resolve_unknown-instance_method">
+  
+    #<strong>resolve_unknown</strong>(run)  &#x21d2; <tt><span class='object_link'><a href="../Entities/RunUnknownResolution.html" title="HermesAgent::Client::Entities::RunUnknownResolution (class)">Entities::RunUnknownResolution</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Settle a run whose status is <code>&quot;unknown&quot;</code>: its admission was lost in a
+gateway restart. Pass the <span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span> from <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> that showed the
+<code>&quot;unknown&quot;</code> status; the request names exactly the admission observed
+there (<span class='object_link'><a href="../Entities/Run.html#admission_id-instance_method" title="HermesAgent::Client::Entities::Run#admission_id (method)">Entities::Run#admission_id</a></span> and
+<span class='object_link'><a href="../Entities/Run.html#execution_generation-instance_method" title="HermesAgent::Client::Entities::Run#execution_generation (method)">Entities::Run#execution_generation</a></span>), so a run that has since moved
+on is not resolved by mistake.</p>
+<p>This call is not retried after a dropped connection or timeout (see
+<span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run, as polled with <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span>; a sparse
+run such as the create response lacks the needed fields.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunUnknownResolution.html" title="HermesAgent::Client::Entities::RunUnknownResolution (class)">Entities::RunUnknownResolution</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The admission receipt.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>not_found</code> if the
+run's admission is no longer the one observed, or
+<code>stale_generation</code> if the generation differs or the admission is
+no longer <code>&quot;unknown&quot;</code>. (Repeating a resolution that succeeded
+returns the same receipt.)</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>invalid_params</code> if
+<code>run</code> lacks the admission fields (e.g. the create response).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+372
+373
+374
+375</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 372</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_resolve_unknown'>resolve_unknown</span><span class='lparen'>(</span><span class='id identifier rubyid_run'>run</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>admission_id:</span> <span class='id identifier rubyid_run'>run</span><span class='period'>.</span><span class='id identifier rubyid_admission_id'>admission_id</span><span class='comma'>,</span> <span class='label'>execution_generation:</span> <span class='id identifier rubyid_run'>run</span><span class='period'>.</span><span class='id identifier rubyid_execution_generation'>execution_generation</span><span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunUnknownResolution.html" title="HermesAgent::Client::Entities::RunUnknownResolution (class)">RunUnknownResolution</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run'>run</span><span class='period'>.</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/resolve-unknown</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="respond_approval-instance_method">
+  
+    #<strong>respond_approval</strong>(run_id, prompt, choice:)  &#x21d2; <tt><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">Entities::RunPromptResponse</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Answer a pending approval <strong>prompt</strong>: a gated dangerous command that
+has parked the run at <code>waiting_for_approval</code>.</p>
+<p>Get the prompt from <span class='object_link'><a href="../Entities/Run.html#pending_controls-instance_method" title="HermesAgent::Client::Entities::Run#pending_controls (method)">Entities::Run#pending_controls</a></span> (a poll) or
+<span class='object_link'><a href="../Entities/RunEvent.html#prompt-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt (method)">Entities::RunEvent#prompt</a></span> (an <code>approval.request</code> event); it can be
+answered from inside a <span class='object_link'><a href="#stream_events-instance_method" title="HermesAgent::Client::Resources::Runs#stream_events (method)">#stream_events</a></span> block. The request sends the
+prompt's id and <span class='object_link'><a href="../Entities/RunPrompt.html#execution_generation-instance_method" title="HermesAgent::Client::Entities::RunPrompt#execution_generation (method)">Entities::RunPrompt#execution_generation</a></span> with the
+<code>choice</code>. <code>&quot;once&quot;</code> approves this one invocation; <code>&quot;deny&quot;</code> rejects it
+(the run still ends <code>completed</code>). Note <code>&quot;always&quot;</code> writes a permanent
+server-side allowlist entry and <code>&quot;session&quot;</code> auto-approves the
+pattern for the rest of the gateway session — prefer <code>&quot;once&quot;</code>/<code>&quot;deny&quot;</code>
+unless those side effects are intended. The choice is not checked
+against <span class='object_link'><a href="../Entities/RunPrompt.html#choices-instance_method" title="HermesAgent::Client::Entities::RunPrompt#choices (method)">Entities::RunPrompt#choices</a></span> locally; the server rejects an
+invalid one.</p>
+<p>It also answers an approval on a streaming chat turn: pass the
+<code>chatcmpl-…</code> id and prompt of an <span class='object_link'><a href="../Entities/ChatApprovalRequest.html" title="HermesAgent::Client::Entities::ChatApprovalRequest (class)">Entities::ChatApprovalRequest</a></span>, from
+inside the chat stream block. That works only while the chat turn is
+live.</p>
+<p>This call is not retried after a dropped connection or timeout (see
+<span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>): answering a prompt that is no longer
+pending raises <span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span> (<code>approval_not_pending</code>), so poll
+<span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> to see whether a lost answer was applied.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>), or the <code>chatcmpl-…</code> id
+of a live chat turn (<span class='object_link'><a href="../Entities/ChatApprovalRequest.html#run_id-instance_method" title="HermesAgent::Client::Entities::ChatApprovalRequest#run_id (method)">Entities::ChatApprovalRequest#run_id</a></span>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>prompt</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">Entities::RunPrompt</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The approval prompt to answer. A
+prompt built from persisted ids alone (no
+<span class='object_link'><a href="../Entities/RunPrompt.html#kind-instance_method" title="HermesAgent::Client::Entities::RunPrompt#kind (method)">Entities::RunPrompt#kind</a></span>) is accepted as is.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>choice</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>One of <code>&quot;once&quot;</code>, <code>&quot;session&quot;</code>, <code>&quot;always&quot;</code>, or
+<code>&quot;deny&quot;</code>.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">Entities::RunPromptResponse</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The acknowledgement.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>ArgumentError</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If <code>prompt</code> is a clarify prompt (use
+<span class='object_link'><a href="#respond_clarify-instance_method" title="HermesAgent::Client::Resources::Runs#respond_clarify (method)">#respond_clarify</a></span>). No request is sent.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>invalid_params</code> on an
+invalid choice.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>stale_generation</code> if the
+run is no longer executing the prompt's generation (it moved on,
+or finished), or <code>approval_not_pending</code> if the prompt is unknown,
+already answered, or a clarify prompt, or <code>not_found</code> if <code>run_id</code>
+is a chat turn's id and that turn has ended.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+280
+281
+282
+283
+284</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 280</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_respond_approval'>respond_approval</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='comma'>,</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='label'>choice:</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_check_prompt_kind'>check_prompt_kind</span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>approval</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>respond_clarify</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>request_id:</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='period'>.</span><span class='id identifier rubyid_prompt_id'>prompt_id</span><span class='comma'>,</span> <span class='label'>execution_generation:</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='period'>.</span><span class='id identifier rubyid_execution_generation'>execution_generation</span><span class='comma'>,</span> <span class='label'>choice:</span> <span class='id identifier rubyid_choice'>choice</span><span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">RunPromptResponse</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/approval</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="respond_clarify-instance_method">
+  
+    #<strong>respond_clarify</strong>(run_id, prompt, answer:)  &#x21d2; <tt><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">Entities::RunPromptResponse</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Answer a pending clarify <strong>prompt</strong>: a question the agent has asked
+the caller. A pending clarify leaves the run <code>running</code>, so look for
+it in <span class='object_link'><a href="../Entities/Run.html#pending_controls-instance_method" title="HermesAgent::Client::Entities::Run#pending_controls (method)">Entities::Run#pending_controls</a></span>, or take it from a
+<code>clarify.request</code> event (<span class='object_link'><a href="../Entities/RunEvent.html#prompt-instance_method" title="HermesAgent::Client::Entities::RunEvent#prompt (method)">Entities::RunEvent#prompt</a></span>).</p>
+<p>The endpoint (<code>POST /v1/runs/{run_id}/clarify</code>) is not advertised in
+<code>/v1/capabilities</code>. This call is not retried after a dropped
+connection or timeout (see <span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>prompt</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunPrompt.html" title="HermesAgent::Client::Entities::RunPrompt (class)">Entities::RunPrompt</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The clarify prompt to answer. A
+prompt built from persisted ids alone (no
+<span class='object_link'><a href="../Entities/RunPrompt.html#kind-instance_method" title="HermesAgent::Client::Entities::RunPrompt#kind (method)">Entities::RunPrompt#kind</a></span>) is accepted as is.</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>answer</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The answer, a single string even when the
+question is <span class='object_link'><a href="../Entities/RunPrompt.html#multi_select%3F-instance_method" title="HermesAgent::Client::Entities::RunPrompt#multi_select? (method)">Entities::RunPrompt#multi_select?</a></span>. An empty string
+skips the question.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">Entities::RunPromptResponse</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The acknowledgement.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>ArgumentError</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If <code>prompt</code> is an approval prompt (use
+<span class='object_link'><a href="#respond_approval-instance_method" title="HermesAgent::Client::Resources::Runs#respond_approval (method)">#respond_approval</a></span>). No request is sent.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>stale_generation</code> if the
+run is no longer executing the prompt's generation (it moved on,
+or finished), or <code>approval_not_pending</code> if the prompt is unknown,
+already answered, or an approval prompt.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>invalid_params</code> if the
+answer is not a String.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+315
+316
+317
+318
+319</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 315</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_respond_clarify'>respond_clarify</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='comma'>,</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='label'>answer:</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_check_prompt_kind'>check_prompt_kind</span><span class='lparen'>(</span><span class='id identifier rubyid_prompt'>prompt</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>clarify</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>respond_approval</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='label'>request_id:</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='period'>.</span><span class='id identifier rubyid_prompt_id'>prompt_id</span><span class='comma'>,</span> <span class='label'>execution_generation:</span> <span class='id identifier rubyid_prompt'>prompt</span><span class='period'>.</span><span class='id identifier rubyid_execution_generation'>execution_generation</span><span class='comma'>,</span> <span class='label'>answer:</span> <span class='id identifier rubyid_answer'>answer</span><span class='rbrace'>}</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunPromptResponse.html" title="HermesAgent::Client::Entities::RunPromptResponse (class)">RunPromptResponse</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/clarify</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="steer-instance_method">
+  
+    #<strong>steer</strong>(run_id, text)  &#x21d2; <tt>true</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Steer a running run: inject guidance text into the turn without
+stopping it. The event stream shows a <code>run.steered</code> event. Text the
+turn did not consume comes back on the terminal event as
+<span class='object_link'><a href="../Entities/RunEvent.html#pending_steer-instance_method" title="HermesAgent::Client::Entities::RunEvent#pending_steer (method)">Entities::RunEvent#pending_steer</a></span>.</p>
+<p>This call is not retried after a dropped connection or timeout (see
+<span class='object_link'><a href="../Configuration.html#max_retries-instance_method" title="HermesAgent::Client::Configuration#max_retries (method)">Configuration#max_retries</a></span>).</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>text</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The guidance text.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>true</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The server accepted the steer.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../BadRequestError.html" title="HermesAgent::Client::BadRequestError (class)">BadRequestError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>invalid_steer_input</code>
+if the text is blank.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>run_not_accepting_steer</code>
+if the run's status is not <code>&quot;running&quot;</code>, or <code>steer_not_accepted</code>
+if the agent refused it.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ServerError.html" title="HermesAgent::Client::ServerError (class)">ServerError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>steer_failed</code> if the
+server failed to deliver it.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+343
+344
+345
+346</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 343</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_steer'>steer</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='comma'>,</span> <span class='id identifier rubyid_text'>text</span><span class='rparen'>)</span>
+  <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/steer</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='lbrace'>{</span><span class='label'>input:</span> <span class='id identifier rubyid_text'>text</span><span class='rbrace'>}</span><span class='rparen'>)</span>
+  <span class='kw'>true</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="stop-instance_method">
+  
+    #<strong>stop</strong>(run_id)  &#x21d2; <tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Request that a run stop.</p>
+<p>The stop is cooperative. For a live run this returns as soon as the
+request is accepted, with a sparse <span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span> carrying only
+<code>run_id</code>, <code>status: &quot;stopping&quot;</code>, and <code>admission_id</code>; the run then
+resolves to a terminal <code>&quot;cancelled&quot;</code> status, which <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> shows. A
+run that was still queued is cancelled at once, and a run that is
+already terminal is left as it is: for both, the result is the full
+poll projection (as from <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span>), e.g. with <code>status: &quot;cancelled&quot;</code>.</p>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>).</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Entities::Run</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The stopping run, or the full run when it was
+queued or already terminal.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists (or it was evicted).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../ConflictError.html" title="HermesAgent::Client::ConflictError (class)">ConflictError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>With <span class='object_link'><a href="../APIError.html#code-instance_method" title="HermesAgent::Client::APIError#code (method)">APIError#code</a></span> <code>unknown_execution</code> if the
+run's status is <code>&quot;unknown&quot;</code> (its admission was lost in a gateway
+restart).</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+147
+148
+149</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 147</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/Run.html" title="HermesAgent::Client::Entities::Run (class)">Run</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_post'>post</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/stop</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_body'>body</span><span class='rparen'>)</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      <div class="method_details ">
+  <h3 class="signature " id="stream_events-instance_method">
+  
+    #<strong>stream_events</strong>(run_id, after: nil) {|event| ... } &#x21d2; <tt><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">Entities::RunEvent</a></span></tt>, ... 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Stream a run's events as they occur (its tool-call progress, token
+deltas, approval and clarify prompts, and lifecycle), following the
+block-or-enumerator pattern.</p>
+<p>With a block, each <span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">Entities::RunEvent</a></span> is yielded as it arrives and
+the terminal event is returned once the stream closes. Without a
+block, a <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span> is returned for the caller to iterate; its
+<span class='object_link'><a href="../Stream.html#result-instance_method" title="HermesAgent::Client::Stream#result (method)">Stream#result</a></span> is that terminal event (see
+<span class='object_link'><a href="../Entities/RunEvent.html#terminal-class_method" title="HermesAgent::Client::Entities::RunEvent.terminal (method)">Entities::RunEvent.terminal</a></span>). Subscribing without <code>after:</code> replays
+a run from its first event, so an already-terminal run can still be
+streamed while its event buffer is retained (see below).</p>
+<p><strong>Resuming.</strong> The client never reconnects on its own. Each event's
+<span class='object_link'><a href="../Entities/RunEvent.html#seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#seq (method)">Entities::RunEvent#seq</a></span> is its position; to resume, call again with
+<code>after:</code> set to the last <code>seq</code> seen, and the server sends only the
+events after it. A stream can be cut short two ways: the server
+closes it early (the slow-consumer close below), so it ends without
+a terminal event and the result is <code>nil</code>; or the connection drops or
+a read times out, which raises <span class='object_link'><a href="../ConnectionError.html" title="HermesAgent::Client::ConnectionError (class)">ConnectionError</a></span> or <span class='object_link'><a href="../TimeoutError.html" title="HermesAgent::Client::TimeoutError (class)">TimeoutError</a></span>
+from the iteration. Both are resumed the same way. Record the
+terminal event inside the block, since a drop can come after it was
+yielded:</p>
+<pre class="code ruby"><code class="ruby"><span class='id identifier rubyid_last_seq'>last_seq</span> <span class='op'>=</span> <span class='kw'>nil</span>
+<span class='id identifier rubyid_terminal'>terminal</span> <span class='op'>=</span> <span class='kw'>nil</span>
+<span class='kw'>until</span> <span class='id identifier rubyid_terminal'>terminal</span>
+  <span class='kw'>begin</span>
+    <span class='id identifier rubyid_client'>client</span><span class='period'>.</span><span class='id identifier rubyid_runs'>runs</span><span class='period'>.</span><span class='id identifier rubyid_stream_events'>stream_events</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='comma'>,</span> <span class='label'>after:</span> <span class='id identifier rubyid_last_seq'>last_seq</span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_event'>event</span><span class='op'>|</span>
+      <span class='id identifier rubyid_last_seq'>last_seq</span> <span class='op'>=</span> <span class='id identifier rubyid_event'>event</span><span class='period'>.</span><span class='id identifier rubyid_seq'>seq</span> <span class='kw'>if</span> <span class='id identifier rubyid_event'>event</span><span class='period'>.</span><span class='id identifier rubyid_seq'>seq</span>
+      <span class='id identifier rubyid_terminal'>terminal</span> <span class='op'>=</span> <span class='id identifier rubyid_event'>event</span> <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span></span><span class='period'>.</span><span class='id identifier rubyid_terminal'><span class='object_link'><a href="../Entities/RunEvent.html#terminal-class_method" title="HermesAgent::Client::Entities::RunEvent.terminal (method)">terminal</a></span></span><span class='lparen'>(</span><span class='lbracket'>[</span><span class='id identifier rubyid_event'>event</span><span class='rbracket'>]</span><span class='rparen'>)</span>
+      <span class='comment'># handle the event…
+</span>    <span class='kw'>end</span>
+  <span class='kw'>rescue</span> <span class='const'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../ConnectionError.html" title="HermesAgent::Client::ConnectionError (class)">ConnectionError</a></span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="../../../HermesAgent.html" title="HermesAgent (module)">HermesAgent</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Client.html" title="HermesAgent::Client (class)">Client</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../TimeoutError.html" title="HermesAgent::Client::TimeoutError (class)">TimeoutError</a></span></span>
+    <span class='comment'># cut short mid-stream: resume after last_seq
+</span>  <span class='kw'>end</span>
+<span class='kw'>end</span>
+</code></pre>
+<p>(A real caller would also bound the attempts.) The result is <code>nil</code>
+(no terminal event in this stream) when the server closed the stream
+early, or when the stream resumed <em>after</em> the terminal event's
+<code>seq</code>, so it was empty and the caller already has the terminal event.</p>
+<p>Caveats:</p>
+<ul>
+<li><em>Slow consumer:</em> the server closes the stream once a subscriber
+falls 256 events behind. The block applies backpressure to the
+network read, so a slow block can cause this. It looks like any
+other cut-short stream: resume with <code>after:</code>.</li>
+<li><em>Buffer expiry:</em> a run's event buffer is dropped about 300 seconds
+after the run was created, once nobody is subscribed. Streaming
+after that raises <span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span> even though <span class='object_link'><a href="#get-instance_method" title="HermesAgent::Client::Resources::Runs#get (method)">#get</a></span> still returns
+the run; fall back to polling.</li>
+<li><em>Truncation:</em> the server retains the latest 1000 events. A resume
+point older than that yields a <code>replay.truncated</code> event first
+(<span class='object_link'><a href="../Entities/RunEvent.html#oldest_retained_seq-instance_method" title="HermesAgent::Client::Entities::RunEvent#oldest_retained_seq (method)">Entities::RunEvent#oldest_retained_seq</a></span>); it is an ordinary
+event, not an error, and has no <code>seq</code>.</li>
+</ul>
+
+  </div>
+</div>
+<div class="tags">
+  <p class="tag_title">Parameters:</p>
+<ul class="param">
+  
+    <li>
+      
+        <span class='name'>run_id</span>
+      
+      
+        <span class='type'>(<tt>String</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The run id (<code>&quot;run_…&quot;</code>).</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>after</span>
+      
+      
+        <span class='type'>(<tt>Integer</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Resume after this event <code>seq</code>, sent as
+the <code>last_seq</code> query parameter. <code>nil</code> (the default) replays from
+the first event.</p></div>
+      
+    </li>
+  
+</ul>
+
+<p class="tag_title">Yield Parameters:</p>
+<ul class="yieldparam">
+  
+    <li>
+      
+        <span class='name'>event</span>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">Entities::RunEvent</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>Each streamed event.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">Entities::RunEvent</a></span></tt>, <tt><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The terminal event when a
+block is given (or <code>nil</code> if the stream closed without one),
+otherwise the <span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span>.</p></div>
+      
+    </li>
+  
+</ul>
+<p class="tag_title">Raises:</p>
+<ul class="raise">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../NotFoundError.html" title="HermesAgent::Client::NotFoundError (class)">NotFoundError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If no such run exists, or its event buffer has
+expired.</p></div>
+      
+    </li>
+  
+    <li>
+      
+      
+        <span class='type'>(<tt><span class='object_link'><a href="../APIError.html" title="HermesAgent::Client::APIError (class)">APIError</a></span></tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>If the server returns another non-2xx response.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+221
+222
+223
+224
+225
+226
+227
+228
+229
+230
+231
+232</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/hermes_agent/client/resources/runs.rb', line 221</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_stream_events'>stream_events</span><span class='lparen'>(</span><span class='id identifier rubyid_run_id'>run_id</span><span class='comma'>,</span> <span class='label'>after:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_path'>path</span> <span class='op'>=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/v1/runs/</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_run_id'>run_id</span><span class='embexpr_end'>}</span><span class='tstring_content'>/events</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_path'>path</span> <span class='op'>+=</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>?last_seq=</span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_after'>after</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>unless</span> <span class='id identifier rubyid_after'>after</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+  <span class='id identifier rubyid_chunks'>chunks</span> <span class='op'>=</span> <span class='ivar'>@transport</span><span class='period'>.</span><span class='id identifier rubyid_stream_get'>stream_get</span><span class='lparen'>(</span><span class='id identifier rubyid_path'>path</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_stream'>stream</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Stream.html" title="HermesAgent::Client::Stream (class)">Stream</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_chunks'>chunks</span><span class='comma'>,</span> <span class='label'>event_class:</span> <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span></span><span class='rparen'>)</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_events'>events</span><span class='op'>|</span>
+    <span class='const'><span class='object_link'><a href="../Entities.html" title="HermesAgent::Client::Entities (module)">Entities</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Entities/RunEvent.html" title="HermesAgent::Client::Entities::RunEvent (class)">RunEvent</a></span></span><span class='period'>.</span><span class='id identifier rubyid_terminal'><span class='object_link'><a href="../Entities/RunEvent.html#terminal-class_method" title="HermesAgent::Client::Entities::RunEvent.terminal (method)">terminal</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_events'>events</span><span class='rparen'>)</span>
+  <span class='kw'>end</span>
+  <span class='kw'>return</span> <span class='id identifier rubyid_stream'>stream</span> <span class='kw'>unless</span> <span class='id identifier rubyid_block'>block</span>
+
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span><span class='lparen'>(</span><span class='op'>&amp;</span><span class='id identifier rubyid_block'>block</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_stream'>stream</span><span class='period'>.</span><span class='id identifier rubyid_result'>result</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+  </div>
+
+</div>
+
+      <div id="footer">
+  Generated on Mon Dec 21 21:59:57 2026 by
+  <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
+  0.9.47 (ruby-4.0.10).
+</div>
+
+    </div>
+  </body>
+</html>
