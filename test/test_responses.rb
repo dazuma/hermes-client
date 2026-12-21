@@ -803,7 +803,8 @@ describe "responses" do
       deltas = []
       response = client.responses.stream_create(input: "Count: one two three") do |event|
         assert_instance_of(::HermesAgent::Client::Entities::ResponseStreamEvent, event)
-        deltas << event.delta if event.delta
+        # Reasoning summaries stream as deltas too, but aren't answer text.
+        deltas << event.delta if event.type == "response.output_text.delta"
       end
       assert_instance_of(::HermesAgent::Client::Entities::Response, response)
       streamed_text = deltas.join

@@ -679,7 +679,8 @@ module HermesAgent
 
         ##
         # The IANA timezone (e.g. `"America/New_York"`) in which cron schedules
-        # compute {#next_run_at}. The field is present only when set; `nil`
+        # compute {#next_run_at}, and in which Hermes v1.0 reads a `schedule`
+        # timestamp without an offset. The field is present only when set; `nil`
         # otherwise.
         # @return [String, nil]
         #

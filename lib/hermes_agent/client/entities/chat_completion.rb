@@ -414,7 +414,8 @@ module HermesAgent
       # answering raises {ConflictError} with {APIError#code} `not_found`.
       # While the turn is live it can also be polled with
       # `client.runs.get(event.run_id)`. Non-streaming chat
-      # ({Resources::Chat#create}) has no approval hook.
+      # ({Resources::Chat#create}) has no approval hook; see there for what
+      # happens to a gated command.
       #
       # The server rewrites the prompt for the chat stream: the frame has no
       # `kind`, and carries the prompt id as `request_id`. {#prompt} normalizes

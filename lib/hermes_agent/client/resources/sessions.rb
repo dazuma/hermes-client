@@ -327,8 +327,11 @@ module HermesAgent
         # turns to the returned id.
         #
         # **No approval hook.** This route exposes no run id, so a command the
-        # server gates for approval cannot be answered: the turn parks until
-        # the approval timeout and fails closed.
+        # server gates for approval cannot be answered. Hermes v1.0 settles it
+        # at once from its `approvals.unattended_mode` setting (`deny` by
+        # default), and the turn goes on; on v0.23 the turn can wait out the
+        # approval timeout, and the command is then denied. Use {#stream_chat}
+        # to answer approvals.
         #
         # **Not idempotent.** The server ignores `Idempotency-Key`, so a repeat
         # call runs a second turn. This is a POST without an idempotency key,
@@ -345,6 +348,8 @@ module HermesAgent
         # @param id [String] The session id.
         # @param message [String, Array<Hash>] The user message: a string, or
         #     an array of chat-completions content parts (for inline images).
+        #     Audio parts are always refused, whatever the model
+        #     (`400 unsupported_content_type`).
         # @param instructions [String, nil] A system message for **this turn
         #     only** (sent as wire `system_message`); it is not stored, and the
         #     session's own system prompt (from {#create}) still applies.
@@ -357,7 +362,8 @@ module HermesAgent
         # @param provider [String, nil] A provider for this turn. A confirmed
         #     session model lock wins over it. Omitted when `nil`.
         # @param model_options [Hash, nil] Per-turn model options, passed
-        #     through verbatim. Omitted when `nil`.
+        #     through verbatim (see {Resources::Chat#create}). Omitted when
+        #     `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is
         #     (for example `require_model_lock`).
         # @return [Entities::SessionChatCompletion] The turn's result.
@@ -430,7 +436,10 @@ module HermesAgent
         #   `client.runs.respond_approval(event.run_id, event.prompt,
         #   choice: "deny")`. A denied command shows as `tool.failed`, and the
         #   turn goes on.
-        # - Stop the turn with `client.runs.stop(event.run_id)`.
+        # - Stop the turn with `client.runs.stop(event.run_id)`. **Leaving the
+        #   stream early doesn't stop it:** if you `break` out of the block, or
+        #   the connection drops, the turn runs on to its end and its reply is
+        #   in the {#transcript}.
         # - **The stream is not resumable**: {Resources::Runs#stream_events}
         #   on its run id raises {NotFoundError}. After a dropped connection,
         #   poll `client.runs.get(run_id)` or read {#transcript}.
@@ -459,8 +468,8 @@ module HermesAgent
         #     Omitted when `nil`.
         # @param provider [String, nil] A provider for this turn (see
         #     {#chat}). Omitted when `nil`.
-        # @param model_options [Hash, nil] Per-turn model options, passed
-        #     through verbatim. Omitted when `nil`.
+        # @param model_options [Hash, nil] Per-turn model options (see
+        #     {#chat}). Omitted when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is
         #     (for example `require_model_lock`).
         # @yieldparam event [Entities::SessionChatEvent] Each streamed event.

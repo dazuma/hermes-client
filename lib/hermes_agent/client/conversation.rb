@@ -113,6 +113,13 @@ module HermesAgent
       # {#last_response_id} when the stream's result is built (during
       # consumption), so a subsequent turn chains onto it.
       #
+      # **Read the stream to its end.** If you leave it early, the server
+      # stores the response as `"incomplete"`, without the rest of the answer
+      # (see {Resources::Responses#stream_create}), and {#last_response_id}
+      # still names the turn before. When tracking by id, the next turn then
+      # chains onto that earlier turn, as if this one never happened. In a
+      # named conversation, it chains onto the incomplete response.
+      #
       # @param input [String, Array<Hash>] The turn's input.
       # @param model [String, nil] A model to use for this turn (see
       #     {Resources::Responses#create}). Omitted from the request when `nil`.

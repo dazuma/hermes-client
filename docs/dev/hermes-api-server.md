@@ -829,8 +829,10 @@ Before, the admitted turn kept running to the end (source-derived).
 - **Only Chat does this.** The same drop on a **Responses** stream left the turn
   running: it made its next model call and finished, although the server logged
   the disconnect and the stored response stayed `status: "incomplete"` with only
-  the `function_call` item and zero `usage`. A dropped **session chat** stream
-  also ran to the end, and its full reply is in `/messages`.
+  the `function_call` item and zero `usage`. Text streamed before the drop is
+  kept, and a named `conversation` points at the incomplete response, since the
+  name moves when the stream opens (both source-derived). A dropped **session
+  chat** stream also ran to the end, and its full reply is in `/messages`.
 
 - **`hermes.tool.progress`** — a **named** frame (`event: hermes.tool.progress`)
   surfacing server-side tool execution so it doesn't pollute assistant text.

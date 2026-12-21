@@ -53,9 +53,19 @@ module HermesAgent
         # {Resources::Sessions#chat} reads, so driving one session through both
         # gives each a different history.
         #
+        # **No approval hook.** A command the server gates for approval can't
+        # be answered here or on {#stream_create}. Hermes v1.0 settles it at
+        # once from its `approvals.unattended_mode` setting (`deny` by
+        # default), and the turn goes on; on v0.23 the turn can wait out the
+        # approval timeout.
+        #
         # @param input [String, Array<Hash>] The input: a plain string, or an
         #     array of input items (which may include `input_image` parts for
-        #     inline images).
+        #     inline images). On Hermes v1.0 or later, a user message may also
+        #     include `input_audio` parts, if the model that runs the turn
+        #     takes audio natively; otherwise they raise {BadRequestError}
+        #     (`unsupported_content_type`). The clip isn't kept, so a chained
+        #     turn doesn't hear it.
         # @param previous_response_id [String, nil] The id of a prior response
         #     to chain this turn onto. Omitted from the request when `nil`.
         # @param conversation [String, nil] A stable conversation name to chain
@@ -68,7 +78,9 @@ module HermesAgent
         #     turn. Omitted from the request when `nil`.
         # @param model_options [Hash, nil] Per-turn model options, passed through
         #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
-        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        #     `service_tier`, and `fast`. The server ignores an unknown
+        #     effort. The `"persistent"` effort needs Hermes v1.0 and a model
+        #     that offers it. Omitted from the request when `nil`.
         # @param session_key [String, nil] A session key, sent as the
         #     `X-Hermes-Session-Key` request header. It selects (or binds) the
         #     conversation's session and scopes the agent's long-term memory.
@@ -126,6 +138,15 @@ module HermesAgent
         # a provider wait or context compaction) is surfaced as an
         # {Entities::StreamStatus}. Status notices are not part of the
         # assembled response.
+        #
+        # **Leaving the stream early doesn't stop the turn**, unlike
+        # {Resources::Chat#stream_create}. If you `break` out of the block, or
+        # the connection drops, the turn runs on and its tools still execute,
+        # but the stored response stays `"incomplete"`, without the rest of the
+        # answer. Read the stream to its end if you need the answer or mean to
+        # chain another turn onto it.
+        #
+        # **No approval hook** here either: see {#create}.
         #
         # @param input [String, Array<Hash>] The input (see {#create}).
         # @param previous_response_id [String, nil] The id of a prior response

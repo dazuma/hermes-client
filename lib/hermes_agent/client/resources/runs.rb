@@ -44,7 +44,11 @@ module HermesAgent
         # run's current status). Poll {#get} with that id to follow the run to
         # a terminal status.
         #
-        # @param input [String] The user prompt (required).
+        # @param input [String, Array<Hash>] The user prompt (required): a
+        #     string, or an array of messages whose content may have parts.
+        #     The server doesn't check audio parts against the model: a run
+        #     whose model can't take audio is accepted, and the agent never
+        #     hears the clip.
         # @param instructions [String, nil] A system directive layered over the
         #     agent prompt. Omitted from the request when `nil`.
         # @param conversation_history [Array<Hash>, nil] Prior turns as an
@@ -67,7 +71,9 @@ module HermesAgent
         #     run. Omitted from the request when `nil`.
         # @param model_options [Hash, nil] Per-run model options, passed through
         #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
-        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        #     `service_tier`, and `fast`. The server ignores an unknown
+        #     effort. The `"persistent"` effort needs Hermes v1.0 and a model
+        #     that offers it. Omitted from the request when `nil`.
         # @param session_key [String, nil] A session key, sent as the
         #     `X-Hermes-Session-Key` request header. When no `session_id` is
         #     given (and no chained response supplies one), it selects that
