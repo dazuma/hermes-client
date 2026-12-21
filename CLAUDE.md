@@ -137,12 +137,15 @@ toys gateway stop
 
 **Notes / gotchas:**
 
-- `hermes-test` runs a **real model** (e.g. `claude-sonnet-5-5`), so
+- `hermes-test` runs a **real model** (e.g. `claude-sonnet-5-6`), so
   `chat`/`respond`/`runs` make real LLM calls (latency, cost, network).
   Discovery (`models`, `capabilities`, `health`) is cheap and offline-friendly.
 - The default port `10099` is also what `toys test --integration-port=10099`
   uses; stop a probe gateway (or pick another `--port`) before running
   integration tests so they don't collide on the port.
+- A gateway refuses more than 10 concurrent runs (`429 rate_limit_exceeded`),
+  counted across chat, Responses, runs and session chat. Keep parallel probes
+  below that.
 - `toys gateway` tracks **one** gateway at a time (a single
   `tmp/gateway-state.json`), so don't start several in parallel, even on
   different ports. Parallel agents should share one gateway that a single
