@@ -78,8 +78,11 @@ module HermesAgent
         end
 
         ##
-        # The reasoning efforts the model declares, e.g. `["low", "high"]`, or
-        # `nil` when it declares none (always, before Hermes v1.0).
+        # The reasoning efforts explicitly declared for the model, e.g.
+        # `["none", "low", "high"]`. `"none"` (reasoning off) is always listed.
+        # `nil` when nothing is declared, which means no known restriction
+        # rather than no efforts, and always before Hermes v1.0. Check
+        # {#reasoning?} for whether the model reasons at all.
         # @return [Array<String>, nil]
         #
         def reasoning_efforts
@@ -292,7 +295,9 @@ module HermesAgent
 
         ##
         # Whether the server reads this provider's usage only on request, so
-        # the catalog has no {#windows} for it. `nil` for any other provider.
+        # the catalog has no {#windows} for it. `nil` for any other provider,
+        # and for a pooled one, which reports {#accounts} instead even when its
+        # usage is read only on request.
         # @return [boolean, nil]
         #
         def on_demand?

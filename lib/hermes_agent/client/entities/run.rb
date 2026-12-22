@@ -740,9 +740,9 @@ module HermesAgent
 
         ##
         # How many seconds were left to answer when the server built the
-        # response. Only prompts from a poll ({Run#pending_controls}) carry it;
-        # `nil` on a streamed prompt, which has {#deadline_at} instead, on a
-        # prompt with no deadline, and before Hermes v1.0.
+        # response. Prompts from a poll ({Run#pending_controls}) carry it. A
+        # streamed prompt normally doesn't, so use {#deadline_at} there. `nil`
+        # on a prompt with no deadline, and before Hermes v1.0.
         # @return [Float, nil]
         #
         def remaining_s

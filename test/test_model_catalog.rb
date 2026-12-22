@@ -183,11 +183,11 @@ describe ::HermesAgent::Client::Entities::ModelCatalog do
 
     it "reads the context window and reasoning-effort capabilities" do
       caps = ::HermesAgent::Client::Entities::ModelCapabilities.new(
-        "context_window" => 900_000, "persistent_reasoning" => true, "reasoning_efforts" => ["low", "high"]
+        "context_window" => 900_000, "persistent_reasoning" => true, "reasoning_efforts" => ["none", "low", "high"]
       )
       assert_equal(900_000, caps.context_window)
       assert_same(true, caps.persistent_reasoning?)
-      assert_equal(["low", "high"], caps.reasoning_efforts)
+      assert_equal(["none", "low", "high"], caps.reasoning_efforts)
       sonnet = provider.capabilities["claude-sonnet-5-5"]
       assert_nil(sonnet.context_window)
       assert_nil(sonnet.persistent_reasoning?)

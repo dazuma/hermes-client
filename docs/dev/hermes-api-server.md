@@ -617,7 +617,7 @@ the rest depend on the kind of row.
 | `total_models` | integer | always | Count before any cap (source-derived). |
 | `source` | string | always | Seen: `canonical` (skeleton), `hermes` (built-in catalog), `user-config` (custom endpoint). Source-derived also: `model-config`, `configured-current` (current provider lost its credentials), `local-runtime` (slug `llamacpp`), `virtual` (Mixture-of-Agents `moa`). **Open-ended.** |
 | `authenticated` | boolean | always | `false` for skeletons, `configured-current` and, since v1.0, `reauth_required` rows. |
-| `capabilities` | object | always | `{<model_id>: {fast: bool, reasoning: bool}}`, one entry per id in `models`; `{}` when none. Optional extra per-model keys (source-derived): `ultrafast`, `daybreak`, `can_disable_reasoning`; since v1.0 also `context_window` (int, only for models with an extended window), `persistent_reasoning` (`true` or absent) and `reasoning_efforts` (array of effort names, only when the model declares them). `reasoning` defaults to `true` when the catalog is silent, except that since v1.0 every `moa` model reports `fast` and `reasoning` as `false` (source-derived). |
+| `capabilities` | object | always | `{<model_id>: {fast: bool, reasoning: bool}}`, one entry per id in `models`; `{}` when none. Optional extra per-model keys (source-derived): `ultrafast`, `daybreak`, `can_disable_reasoning`; since v1.0 also `context_window` (int, only for models with an extended window), `persistent_reasoning` (`true` or absent) and `reasoning_efforts` (array of effort names, always including `"none"`; absent when none are declared, meaning no known restriction). `reasoning` defaults to `true` when the catalog is silent, except that since v1.0 every `moa` model reports `fast` and `reasoning` as `false` (source-derived). |
 | `featured_models` | array of string | always | A shortlist for multi-lab aggregators; `[]` everywhere live. |
 | `auth_type` | string | skeleton, `configured-current`, `local-runtime`, `virtual` | `api_key`, `oauth_device_code`, `oauth_external`, `vertex`, `aws_sdk`, `local`, `virtual`, …. |
 | `key_env` | string | skeleton, `configured-current` | Env var to set, or `""` for non-key auth. |
@@ -627,7 +627,7 @@ the rest depend on the kind of row.
 | `reauth_required` | boolean | since v1.0, a provider whose login expired | `true`, with `source: "hermes"`, `authenticated: false`, `models: []` and a `warning` saying so. |
 | `reauth_email` | string | beside `reauth_required`, when known | **An account email address**, visible to any key holder (source-derived). |
 | `aliases` | array of string | user-defined; since v1.0 also built-in rows that have any | Every accepted spelling of the provider id, sorted. |
-| `usage` | object | optional | Cached subscription usage: `{windows: [{label, used_percent, resets_at, scope}]}`, or `{accounts: [{id, label, windows, state, resets_at}]}` for pools (shape source-derived). v1.0 adds (source-derived): `last_known: {windows, as_of, expires_at, reason, retry_at}` beside an empty `windows` when the latest refresh failed; `{on_demand: true}` with **no `windows`** for providers read only on request; and `model_shares: [{model_id, percent}]`, `unavailable: true` and display settings for some plugin providers. |
+| `usage` | object | optional | Cached subscription usage: `{windows: [{label, used_percent, resets_at, scope}]}`, or `{accounts: [{id, label, windows, state, resets_at}]}` for pools (shape source-derived). v1.0 adds (source-derived): `last_known: {windows, as_of, expires_at, reason, retry_at}` beside an empty `windows` when the latest refresh failed; `{on_demand: true}` with **no `windows`** for providers read only on request (a pool of two or more accounts gets `accounts` instead, with empty `windows` and no `on_demand`); and `model_shares: [{model_id, percent}]`, `unavailable: true` and display settings for some plugin providers. |
 | `limit` | object | optional | Rate-limited credential pool: `{scope: "account", resets_at}` or `{scope: "models", models: {<id>: <ISO-8601>}}` (source-derived). |
 | `pricing` | object | optional | `{<model_id>: {input, output, cache, free, …}}`, per-Mtok strings (source-derived). |
 | `plan_usage`, `free_tier`, `pricing_pending`, `unavailable_models`, `usage_multipliers`, … | various | `nous` row only | Nous Portal plan details (source-derived; not seen live). |
@@ -1249,9 +1249,11 @@ Flow (verified 2026-12-06, deny path):
 
    **v1.0 adds timing** (observed; the examples above predate it): `created_at`
    and `deadline_at` (epoch floats, 300 s apart by default) in the event and in
-   `pending_controls`. The poll alone also has `remaining_s` (float), computed
-   at each read. All three are absent on a prompt with no deadline, and clarify
-   prompts carry them too (both source-derived).
+   `pending_controls`. The poll also has `remaining_s` (float), computed at each
+   read. A streamed prompt lacks it, unless the stream joined a turn whose prompt
+   was already pending, such as a same-key chat retry (source-derived). All three
+   are absent on a prompt with no deadline, and clarify prompts carry them too
+   (both source-derived).
 3. Caller responds: **`POST /v1/runs/{run_id}/approval`** with **exactly** these
    three keys:
 

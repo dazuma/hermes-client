@@ -868,9 +868,9 @@ workflow and Other run controls.
   (see `GLOSSARY.md`), on the `HealthCheck` union precedent: `kind`
   (`"approval"`/`"clarify"`), strict `approval?` / `clarify?` derived from it,
   `prompt_id`, `execution_generation`, optional `timeout_s`, and `choices`;
-  optional `created_at` / `deadline_at` (epoch floats) and the poll-only
-  `remaining_s` (all v1.0; the chat and session chat events carry the first two,
-  reached through their `#prompt`);
+  optional `created_at` / `deadline_at` (epoch floats) and `remaining_s`, which
+  streamed prompts normally lack (all v1.0; chat and session chat events carry
+  them inside their `#prompt`);
   approval-only `command`, `description`, `edit` (raw passthrough; when present
   `choices` narrows to `["once", "deny"]`); clarify-only `question` and nilable
   `multi_select?`. A `pending_controls` entry and an `approval.request` /
