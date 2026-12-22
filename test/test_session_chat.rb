@@ -256,7 +256,8 @@ describe ::HermesAgent::Client::Entities::SessionChatEvent do
 
   it "reads the tool fields" do
     started = event("event" => "tool.started", "tool_name" => "terminal", "preview" => "date",
-                    "args" => {"command" => "date"})
+                    "args" => {"command" => "date"}, "tool_call_id" => "toolu_015q")
+    assert_equal("toolu_015q", started.tool_call_id)
     assert_equal("terminal", started.tool_name)
     assert_equal("date", started.preview)
     assert_equal({"command" => "date"}, started.args)
@@ -299,6 +300,7 @@ describe ::HermesAgent::Client::Entities::SessionChatEvent do
     assert_nil(done.content)
     assert_nil(done.text)
     assert_nil(done.tool_name)
+    assert_nil(done.tool_call_id)
   end
 
   it "reads the error event's message" do
@@ -309,6 +311,7 @@ describe ::HermesAgent::Client::Entities::SessionChatEvent do
     request = event("event" => "approval.request", "execution_generation" => 6, "command" => "rm -rf /tmp/x",
                     "description" => "delete in root path", "request_id" => "279f",
                     "allow_session" => true, "allow_permanent" => true,
+                    "created_at" => 1_797_900_000.25, "deadline_at" => 1_797_900_300.25,
                     "choices" => ["once", "session", "always", "deny"], "message_id" => "msg_3")
     prompt = request.prompt
     assert_instance_of(::HermesAgent::Client::Entities::RunPrompt, prompt)
@@ -316,6 +319,8 @@ describe ::HermesAgent::Client::Entities::SessionChatEvent do
     assert_equal("approval", prompt.kind)
     assert_equal(6, prompt.execution_generation)
     assert_equal("rm -rf /tmp/x", prompt.command)
+    assert_equal(1_797_900_000.25, prompt.created_at)
+    assert_equal(1_797_900_300.25, prompt.deadline_at)
     assert_equal("msg_3", request.message_id)
   end
 

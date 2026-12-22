@@ -283,6 +283,15 @@ describe ::HermesAgent::Client::Entities::RunPrompt do
     assert_equal(true, prompt.clarify?)
   end
 
+  it "reads the deadline fields" do
+    prompt = ::HermesAgent::Client::Entities::RunPrompt.new(
+      approval_prompt.merge("created_at" => 1_797_900_000.25, "deadline_at" => 1_797_900_300.25, "remaining_s" => 287.5)
+    )
+    assert_equal(1_797_900_000.25, prompt.created_at)
+    assert_equal(1_797_900_300.25, prompt.deadline_at)
+    assert_equal(287.5, prompt.remaining_s)
+  end
+
   it "can be built from persisted ids alone, with no kind" do
     prompt = ::HermesAgent::Client::Entities::RunPrompt.new("prompt_id" => "p9", "execution_generation" => 3)
     assert_equal("p9", prompt.prompt_id)
@@ -295,7 +304,9 @@ describe ::HermesAgent::Client::Entities::RunPrompt do
   it "returns nil for fields when absent" do
     prompt = ::HermesAgent::Client::Entities::RunPrompt.new({})
     [:kind, :prompt_id, :execution_generation, :timeout_s, :choices, :command, :description, :edit,
-     :question, :multi_select?].each { |name| assert_nil(prompt.public_send(name), name) }
+     :question, :multi_select?, :created_at, :deadline_at, :remaining_s].each do |name|
+      assert_nil(prompt.public_send(name), name)
+    end
   end
 end
 
