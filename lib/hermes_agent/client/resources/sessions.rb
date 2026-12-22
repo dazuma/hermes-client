@@ -305,8 +305,10 @@ module HermesAgent
         # @return [Entities::TranscriptMessage] The message, never shortened.
         # @raise [NotFoundError] If the session has no such message (`404
         #     message_not_found`), or there is no such session (`404
-        #     session_not_found`). Hermes v0.23 lacks the endpoint, so there
-        #     every call raises this, with a `nil` {APIError#code}.
+        #     session_not_found`). A user row that context compression merged
+        #     from several turns can also raise this, even though {#transcript}
+        #     lists it. Hermes v0.23 lacks the endpoint, so there every call
+        #     raises this, with a `nil` {APIError#code}.
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def transcript_message(id, message_id)
