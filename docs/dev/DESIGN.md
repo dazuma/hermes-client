@@ -116,8 +116,9 @@ Most lists the server returns are never paged (models, skills, toolsets, jobs),
 and they stay plain `Array`s. Two lists are paged, with different wire idioms
 ([`hermes-api-server.md`](hermes-api-server.md) → Sessions › List and
 Messages): the sessions list (`limit` / `offset` / `has_more`) and a session's
-transcript (`limit` / `offset` / `order`, `pagination.returned`). Both, and any
-paged list wrapped later, follow this convention.
+transcript (`limit` / `offset` / `order`, `pagination.returned`; v1.0 adds a
+cursor on `:latest` pages). Both, and any paged list wrapped later, follow this
+convention.
 
 **A call fetches one page.** The list method makes exactly one request and
 returns a **`HermesAgent::Client::Page`**: one generic class, not an `Entity`
@@ -129,12 +130,14 @@ never do). A `Page`:
 - keeps the raw body for `#to_h` / `#[]`, and exposes the raw paging fields as
   readers: `#limit` and `#offset` always, `#has_more` on the sessions list
   (documented as **unreliable**, see below), `#order` and `#returned` on the
-  transcript;
+  transcript, plus `#next_cursor` and `#has_more` on its v1.0 `:latest` pages;
 - answers **`#more?`** by the client's own rule, never the server's `has_more`:
   `false` when the page holds fewer than `limit` rows (the window was short, so
-  this is certainly the last page), otherwise `true`;
-- returns the next page from **`#next_page`** (`offset + limit`, same `limit`
-  and filters), or `nil` when `#more?` is `false`;
+  this is certainly the last page), otherwise `true` (a v1.0 `:latest`
+  transcript page goes by its cursor instead, see below);
+- returns the next page from **`#next_page`** (by cursor when the server gave
+  one, else at `offset + limit`; same `limit` and filters), or `nil` when
+  `#more?` is `false`;
 - walks every row from this page onward with **`#auto_paging_each`** (the name
   the OpenAI and Stripe Ruby SDKs use). It reuses this page's `limit` and
   filters, **dedupes rows by `id`**, and also stops when a page yields no row it
@@ -150,7 +153,7 @@ through. In particular the transcript's default order flips with whether
 `limit` is sent (absent → latest 500, present → oldest), which the client hides.
 Defaults: sessions list **`limit: 50`** (the server's default); transcript
 **`limit: 500`** (the server's maximum, so most transcripts are one page) and
-**`order: :oldest`**.
+**`:oldest`** order (`:latest` when `before_cursor:` is given).
 
 **Why not trust `has_more`.** The sessions list takes its `limit`/`offset`
 window over all matching rows, pinned ones included, then appends every other
@@ -159,14 +162,33 @@ the unpinned rows, so a pinned row inside the window makes it a false negative.
 A client can't tell an in-window pinned row from an appended one, so the only
 certain end signal is a page shorter than `limit`; the "no unseen rows" stop in
 `auto_paging_each` keeps a page padded to `limit` by pinned rows from looping
-forever. The transcript has no `has_more` at all; its end is also `returned <
-limit`, so one rule serves both.
+forever. On v0.23, and on `:oldest` pages in any version, the transcript has no
+`has_more` at all; its end is also `returned < limit`, so one rule serves both.
+
+**Transcript cursors (v1.0).** On a `:latest` transcript page, `Page` follows
+the server's `next_cursor` when there is one and falls back to offsets
+otherwise. Wire rules: [`hermes-api-server.md`](hermes-api-server.md) → Messages
+› Cursor paging.
+
+- The test is whether the **key is present** on a `:latest` page, not its value.
+  Present and `null` means the last page, even a full one, so `#more?` is
+  `false`. Missing means v0.23, where `Page` never adds a cursor.
+- `#next_page` resets `offset` to 0 beside a cursor and keeps every other param,
+  `include_compacted` included.
+- The rule is limited to `:latest` order so that it can't reach the sessions
+  list, whose paging fields stay untrusted.
+- Callers can resume without the `Page` object: `Page#next_cursor` and
+  `transcript(id, before_cursor:)`. `order:` therefore defaults to `nil`,
+  resolved to `:latest` with a cursor and `:oldest` without. An explicit
+  `:oldest` beside a cursor is sent as given and refused by the server.
 
 **Transcript direction.** A single transcript page may use `order: :latest` (the
 "last N messages" view), and `#next_page` from it moves to older messages. But
 `#auto_paging_each` on a `:latest` page raises `ArgumentError`: a full walk is
 oldest-first, which is stable because new messages arrive at the end the walk
 hasn't reached, whereas under `:latest` every new message shifts the offsets.
+It raises on v1.0 too, where a cursor would avoid the shift, so that the method
+behaves the same on every server.
 
 **Documented limits** (YARD on `auto_paging_each`):
 
@@ -1046,8 +1068,11 @@ client.sessions.update(id, title: nil,              # PATCH  /api/sessions/{id} 
                        unread: nil, end_reason: nil, **extra)
 client.sessions.delete(id)                          # DELETE /api/sessions/{id}        => true
 client.sessions.transcript(id, limit: 500,          # GET    /api/sessions/{id}/messages
-                           offset: 0, order: :oldest,  #                               => Page<TranscriptMessage>
-                           include_compacted: nil)
+                           offset: 0, order: nil,   #                               => Page<TranscriptMessage>
+                           include_compacted: nil,
+                           tool_preview_chars: nil, before_cursor: nil)
+client.sessions.transcript_message(id, message_id)  # GET    /api/sessions/{id}/messages/{message_id}
+                                                    #                               => TranscriptMessage (v1.0)
 client.sessions.fork(id, new_id: nil, title: nil,   # POST   /api/sessions/{id}/fork   => Session (the child)
                      **extra)
 ```
@@ -1069,7 +1094,14 @@ Sessions.
   limitations.
 - **`transcript`, not `messages`**, for `/messages`, following the glossary
   (**Transcript**; "messages" on its own is avoided). YARD names the wire
-  path.
+  path. **`transcript_message`** fetches one row (v1.0) and is named after the
+  entity it returns. On v0.23 the route doesn't exist, so it always raises
+  `NotFoundError`, with a `nil` `#code`; the client doesn't probe for support,
+  since `/v1/capabilities` doesn't advertise it.
+- **Tool previews.** `transcript`'s `tool_preview_chars:` (v1.0) shortens long
+  tool output and carries over to `next_page`. YARD tells callers to check
+  `content_truncated?`, because shortened JSON can still parse with keys
+  missing.
 - **Paging** follows Conventions › Paged lists: `list` and `transcript` each
   make one request and return a `Page`, and the client always sends `limit`
   (and `order` on the transcript). `list`'s four filters are pass-throughs:
@@ -1160,7 +1192,9 @@ across the whole store, so not contiguous within a session), `session_id`,
 `role`, `content`, `tool_call_id`, `tool_calls` (raw `Array<Hash>` in the
 OpenAI shape plus `call_id` / `response_item_id`; not wrapped), `tool_name`,
 `timestamp` (epoch float), `token_count`, `finish_reason`, `reasoning`,
-`reasoning_content`, `display_kind`. No role predicates and no filtering
+`reasoning_content`, `display_kind`, and on shortened rows only (v1.0),
+`content_bytes` and `content_chars`. `content_truncated?` is strict, since a row
+without the key was not shortened. No role predicates and no filtering
 helpers. YARD warns that roles include `session_meta` (with `nil` content) and
 may grow, and that `display_kind` is unreliable for telling user turns apart
 (a genuine session-chat user turn comes back `"internal_notification"`).

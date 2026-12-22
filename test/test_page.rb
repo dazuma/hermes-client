@@ -40,6 +40,14 @@ describe ::HermesAgent::Client::Page do
     }
   end
 
+  # A v1.0 latest-order transcript body: `pagination` also has `has_more` and
+  # `next_cursor`, whose key is present even when null (the last page).
+  def cursor_body(ids, limit:, cursor:)
+    body = transcript_body(ids, limit: limit, order: "latest")
+    body["pagination"].merge!("has_more" => !cursor.nil?, "next_cursor" => cursor)
+    body
+  end
+
   def make_page(body, params)
     ::HermesAgent::Client::Page.new(body, entity_class: row_class, params: params, fetcher: fetcher)
   end
@@ -170,6 +178,66 @@ describe ::HermesAgent::Client::Page do
       nxt = page.next_page
       assert_equal([{limit: 2, offset: 2, order: "latest"}], fetched)
       assert_equal(["b", "c"], nxt.map(&:id))
+    end
+  end
+
+  describe "cursor paging (v1.0 latest-order transcript)" do
+    let(:params) { {limit: 2, offset: 0, order: :latest} }
+
+    it "reads next_cursor, nil when null or absent" do
+      assert_equal("c1", make_page(cursor_body(["d", "e"], limit: 2, cursor: "c1"), params).next_cursor)
+      assert_nil(make_page(cursor_body(["d", "e"], limit: 2, cursor: nil), params).next_cursor)
+      assert_nil(make_page(transcript_body(["d", "e"], limit: 2, order: "latest"), params).next_cursor)
+    end
+
+    it "follows the server's cursor, resetting the offset and keeping the other params" do
+      page = make_page(cursor_body(["d", "e"], limit: 2, cursor: "c1"),
+                       params.merge(offset: 3, include_compacted: true, tool_preview_chars: 80))
+      bodies << cursor_body(["b", "c"], limit: 2, cursor: "c2")
+      bodies << cursor_body(["a"], limit: 2, cursor: nil)
+      second = page.next_page
+      third = second.next_page
+      expected = {limit: 2, offset: 0, order: :latest, include_compacted: true, tool_preview_chars: 80}
+      assert_equal([expected.merge(before_cursor: "c1"), expected.merge(before_cursor: "c2")], fetched)
+      assert_equal(["a"], third.map(&:id))
+      assert_nil(third.next_page)
+    end
+
+    it "treats a null cursor as the last page, even on a full page" do
+      page = make_page(cursor_body(["a", "b"], limit: 2, cursor: nil), params)
+      refute_predicate(page, :more?)
+      assert_nil(page.next_page)
+      assert_empty(fetched)
+    end
+
+    it "has more when a cursor is given, even on a short page" do
+      assert_predicate(make_page(cursor_body(["a"], limit: 2, cursor: "c1"), params), :more?)
+    end
+
+    it "has no more when limit is not positive, whatever the cursor" do
+      page = make_page(cursor_body([], limit: 0, cursor: "c1"), params.merge(limit: 0))
+      refute_predicate(page, :more?)
+    end
+
+    it "pages by offset, sending no cursor, when the key is missing (v0.23)" do
+      page = make_page(transcript_body(["d", "e"], limit: 2, order: "latest"), params)
+      bodies << transcript_body(["b", "c"], limit: 2, offset: 2, order: "latest")
+      page.next_page
+      assert_equal([{limit: 2, offset: 2, order: :latest}], fetched)
+    end
+
+    it "ignores a cursor on a list that is not in latest order" do
+      body = list_body(["a", "b"], limit: 2).merge("next_cursor" => nil)
+      page = make_page(body, {limit: 2, offset: 0})
+      bodies << list_body(["c"], limit: 2, offset: 2)
+      assert_predicate(page, :more?)
+      page.next_page
+      assert_equal([{limit: 2, offset: 2}], fetched)
+    end
+
+    it "still refuses auto_paging_each" do
+      page = make_page(cursor_body(["d", "e"], limit: 2, cursor: "c1"), params)
+      assert_raises(::ArgumentError) { page.auto_paging_each }
     end
   end
 

@@ -1736,7 +1736,10 @@ row in full, for expanding a preview:
 ```
 
 `data` is the same object as the unshortened list row. The route finds
-compacted-away rows and ancestors' rows too (source-derived). A
+compacted-away rows and ancestors' rows too (source-derived). It hides a `user`
+row that in-place compaction merged from several turns, though a list without
+`include_compacted` can return that row, so its id can be a `404` here
+(source-derived). A
 missing, non-numeric or foreign id → `404 message_not_found`; an unknown session
 → `404 session_not_found`. On v0.23 the route doesn't exist, so the `404` is the
 router's bare text.

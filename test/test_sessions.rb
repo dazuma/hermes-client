@@ -195,6 +195,20 @@ describe ::HermesAgent::Client::Entities::TranscriptMessage do
     assert_nil(row.content)
   end
 
+  it "reads the truncation fields of a shortened row" do
+    row = transcript_row(tool_row.merge("content_truncated" => true, "content_bytes" => 9001, "content_chars" => 9000))
+    assert_equal(true, row.content_truncated?)
+    assert_equal(9001, row.content_bytes)
+    assert_equal(9000, row.content_chars)
+  end
+
+  it "reads a row without the truncation keys as not truncated" do
+    row = transcript_row(tool_row)
+    assert_equal(false, row.content_truncated?)
+    assert_nil(row.content_bytes)
+    assert_nil(row.content_chars)
+  end
+
   it "returns nil for every field when absent" do
     empty = transcript_row({})
     [:id, :session_id, :role, :content, :tool_call_id, :tool_calls, :tool_name, :timestamp,
@@ -456,6 +470,52 @@ describe ::HermesAgent::Client::Resources::Sessions do
                    paging.requested_path)
     end
 
+    it "sends tool_preview_chars and keeps it on the next page" do
+      full = {
+        "object" => "list", "data" => [{"id" => 1}, {"id" => 2}],
+        "pagination" => {"limit" => 2, "offset" => 0, "order" => "oldest", "returned" => 2}
+      }
+      paging = ::HermesAgent::Tests::FakeTransport.new(full)
+      page = sessions(paging).transcript("s1", limit: 2, tool_preview_chars: 80)
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=0&order=oldest&tool_preview_chars=80",
+                   paging.requested_path)
+      page.next_page
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=2&order=oldest&tool_preview_chars=80",
+                   paging.requested_path)
+    end
+
+    it "sends before_cursor, defaulting to latest order" do
+      sessions(transcript_transport).transcript("s1", limit: 2, before_cursor: "c+1=")
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=0&order=latest&before_cursor=c%2B1%3D",
+                   transcript_transport.requested_path)
+    end
+
+    it "passes a given order through with before_cursor" do
+      sessions(transcript_transport).transcript("s1", order: :oldest, before_cursor: "c1")
+      assert_equal("/api/sessions/s1/messages?limit=500&offset=0&order=oldest&before_cursor=c1",
+                   transcript_transport.requested_path)
+    end
+
+    it "follows the server's cursor from a latest-order page" do
+      full = {
+        "object" => "list", "data" => [{"id" => 1}, {"id" => 2}],
+        "pagination" => {
+          "limit" => 2, "offset" => 3, "order" => "latest", "returned" => 2, "has_more" => true, "next_cursor" => "c1"
+        }
+      }
+      paging = ::HermesAgent::Tests::FakeTransport.new(full)
+      page = sessions(paging).transcript("s1", limit: 2, offset: 3, order: :latest, include_compacted: true)
+      page.next_page
+      assert_equal("/api/sessions/s1/messages?limit=2&offset=0&order=latest&include_compacted=true&before_cursor=c1",
+                   paging.requested_path)
+    end
+
+    it "refuses auto_paging_each on a page fetched by cursor" do
+      body = {"object" => "list", "data" => [], "pagination" => {}}
+      page = sessions(::HermesAgent::Tests::FakeTransport.new(body)).transcript("s1", before_cursor: "c1")
+      assert_raises(::ArgumentError) { page.auto_paging_each }
+    end
+
     it "refuses auto_paging_each on a latest-order page" do
       page = sessions(transcript_transport).transcript("s1", order: :latest)
       assert_raises(::ArgumentError) { page.auto_paging_each.to_a }
@@ -465,6 +525,26 @@ describe ::HermesAgent::Client::Resources::Sessions do
       body = {"object" => "list", "data" => [], "pagination" => {"limit" => 500, "offset" => 0, "returned" => 0}}
       page = sessions(::HermesAgent::Tests::FakeTransport.new(body)).transcript("s1", order: "latest")
       assert_raises(::ArgumentError) { page.auto_paging_each.to_a }
+    end
+  end
+
+  describe "#transcript_message" do
+    let(:message_body) do
+      {"object" => "hermes.message", "session_id" => "s1", "data" => {"id" => 609, "role" => "tool", "content" => "x"}}
+    end
+    let(:message_transport) { ::HermesAgent::Tests::FakeTransport.new(message_body) }
+
+    it "fetches one message and unwraps its data" do
+      message = sessions(message_transport).transcript_message("s1", 609)
+      assert_equal("/api/sessions/s1/messages/609", message_transport.requested_path)
+      assert_instance_of(::HermesAgent::Client::Entities::TranscriptMessage, message)
+      assert_equal(609, message.id)
+      assert_equal("x", message.content)
+    end
+
+    it "percent-encodes both ids" do
+      sessions(message_transport).transcript_message("a?b", "6/0")
+      assert_equal("/api/sessions/a%3Fb/messages/6%2F0", message_transport.requested_path)
     end
   end
 
@@ -661,6 +741,24 @@ describe "sessions" do
         latest = client.sessions.transcript(id, limit: 1, order: :latest)
         assert_equal([rows.last.id], latest.map(&:id))
         assert_raises(::ArgumentError) { latest.auto_paging_each }
+
+        # Stepping back from the newest row reaches every row, by cursor on
+        # v1.0 and by offset on v0.23.
+        stepped = []
+        step = latest
+        while step
+          stepped.unshift(*step.map(&:id))
+          step = step.next_page
+        end
+        assert_equal(rows.map(&:id), stepped)
+
+        if latest.next_cursor
+          resumed = client.sessions.transcript(id, limit: 1, before_cursor: latest.next_cursor)
+          assert_equal([rows[-2].id], resumed.map(&:id))
+          assert_equal(rows.last, client.sessions.transcript_message(id, rows.last.id))
+          error = assert_raises(::HermesAgent::Client::NotFoundError) { client.sessions.transcript_message(id, 0) }
+          assert_equal("message_not_found", error.code)
+        end
 
         child = client.sessions.fork(id, title: "hermes-client fork #{suffix}")
         child_id = child.id

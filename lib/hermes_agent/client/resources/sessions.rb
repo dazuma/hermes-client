@@ -229,6 +229,16 @@ module HermesAgent
         # walk with {Page#auto_paging_each} must start from an `:oldest` page;
         # on a `:latest` page it raises `ArgumentError`.
         #
+        # **Cursors** (Hermes v1.0 or later): a `:latest` page carries a
+        # {Page#next_cursor} while older rows remain. {Page#next_page} follows
+        # it on its own, so new messages don't shift the pages. To resume in
+        # another process, pass it as `before_cursor:`.
+        #
+        # **Tool previews** (Hermes v1.0 or later): `tool_preview_chars:`
+        # shortens long tool output. Check
+        # {Entities::TranscriptMessage#content_truncated?} on each row, and
+        # fetch the full text with {#transcript_message}.
+        #
         # Rows are {Entities::TranscriptMessage}s. Their ids are not contiguous,
         # roles include `"session_meta"` (with `nil` content) and may grow, and
         # {Entities::TranscriptMessage#display_kind} is unreliable for finding
@@ -246,24 +256,64 @@ module HermesAgent
         #     non-integer value raises `400 invalid_pagination`.
         # @param offset [Integer] The number of rows to skip, counted from the
         #     end `order` picks (default 0).
-        # @param order [Symbol, String] `:oldest` (the default) or `:latest`.
-        #     Not checked by the client: another value raises the server's
-        #     `400 invalid_pagination`.
+        # @param order [Symbol, String, nil] `:oldest` or `:latest`. When `nil`
+        #     (the default), it is `:oldest`, or `:latest` if `before_cursor`
+        #     is given. Not checked by the client: another value raises the
+        #     server's `400 invalid_pagination`.
         # @param include_compacted [Boolean, nil] Whether to include rows
         #     compacted away by context compression. Omitted when `nil`.
+        # @param tool_preview_chars [Integer, nil] Shorten the text of `"tool"`
+        #     rows longer than this (1 to 65536). It is not a cap on the length
+        #     of the whole content, and some tools' results are never
+        #     shortened. Omitted when `nil`. Hermes v0.23 ignores it.
+        # @param before_cursor [String, nil] The {Page#next_cursor} of a page
+        #     of this transcript, to read the next older page. Give the same
+        #     `include_compacted` as for that page, and neither `order:
+        #     :oldest` nor a non-zero `offset`. Omitted when `nil`. **Hermes
+        #     v0.23 ignores it** and returns the newest page.
         # @return [Page<Entities::TranscriptMessage>] One page of the
         #     transcript, with {Page#order} and {Page#returned}.
         # @raise [NotFoundError] If no such session exists (`404
         #     session_not_found`).
-        # @raise [BadRequestError] On an invalid `limit`, `offset` or `order`
-        #     (`400 invalid_pagination`).
+        # @raise [BadRequestError] On an invalid `limit`, `offset`, `order`,
+        #     `tool_preview_chars` or `before_cursor`, or a cursor used with
+        #     parameters it doesn't allow (`400 invalid_pagination`).
         # @raise [APIError] If the server returns another non-2xx response.
         #
-        def transcript(id, limit: 500, offset: 0, order: :oldest, include_compacted: nil)
-          params = {limit: limit, offset: offset, order: order, include_compacted: include_compacted}.compact
+        def transcript(id, limit: 500, offset: 0, order: nil, include_compacted: nil, tool_preview_chars: nil,
+                       before_cursor: nil)
+          order ||= before_cursor ? :latest : :oldest
+          params = {
+            limit: limit, offset: offset, order: order, include_compacted: include_compacted,
+            tool_preview_chars: tool_preview_chars, before_cursor: before_cursor
+          }.compact
           body = @transport.get("#{session_path(id)}/messages?#{::URI.encode_www_form(params)}")
           fetcher = ->(next_params) { transcript(id, **next_params) }
           Page.new(body, entity_class: Entities::TranscriptMessage, params: params, fetcher: fetcher)
+        end
+
+        ##
+        # Read one message of a session's transcript in full (`GET
+        # /api/sessions/{id}/messages/{message_id}`), for example to expand a
+        # row that {#transcript} shortened. **Requires Hermes v1.0 or later.**
+        #
+        # Rows compacted away by context compression are found too.
+        #
+        # @param id [String] The session id.
+        # @param message_id [Integer, String] The message's
+        #     {Entities::TranscriptMessage#id}.
+        # @return [Entities::TranscriptMessage] The message, never shortened.
+        # @raise [NotFoundError] If the session has no such message (`404
+        #     message_not_found`), or there is no such session (`404
+        #     session_not_found`). A user row that context compression merged
+        #     from several turns can also raise this, even though {#transcript}
+        #     lists it. Hermes v0.23 lacks the endpoint, so there every call
+        #     raises this, with a `nil` {APIError#code}.
+        # @raise [APIError] If the server returns another non-2xx response.
+        #
+        def transcript_message(id, message_id)
+          path = "#{session_path(id)}/messages/#{::URI.encode_uri_component(message_id.to_s)}"
+          Entities::TranscriptMessage.new(@transport.get(path)["data"])
         end
 
         ##
