@@ -154,7 +154,7 @@ as best-effort. Observed cases:
 | `400` | `invalid_params` | Run approval/clarify with a malformed body or bad `choice` (message is also `"invalid_params"`). |
 | `409` | `stale_generation`, `approval_not_pending`, `unknown_execution`, `admission_conflict`, … | Run-control and admission refusals. **Message equals the code.** |
 | `409` | `admission_conflict` | Chat/Responses `Idempotency-Key` reused with a different payload. A **streaming chat** conflict is in-band instead (a `200` stream ending in an error chunk; see Idempotency-Key). |
-| `409` | `unknown_execution` | Also: a Responses `Idempotency-Key` reused before its first attempt settled (source-derived). |
+| `409` | `unknown_execution` | Also: a Responses `Idempotency-Key` whose first attempt has an unknown outcome, e.g. after a gateway restart (source-derived). |
 | `409` | `idempotency_key_conflict` | `/v1/runs` `Idempotency-Key` reused with a different payload: `"Idempotency-Key was already used with a different request payload"`. |
 | `400` | `invalid_idempotency_key` | `/v1/runs` only: `Idempotency-Key` not 1–255 visible ASCII chars. |
 
@@ -266,7 +266,10 @@ substantially in v0.23: it is now **durable** and honored on **runs** too.
     (for a drop during a tool call),
     `finish_reason: "cancelled"`, the `usage` spent so far, and `hermes:
     {completed: false, partial: false, failed: false, error: null, error_code:
-    "agent_error"}`. To run the turn again, send a **new key**.
+    "agent_error"}`. To run the turn again, send a **new key**. If the turn
+    finished before the server noticed the drop, the key replays its normal
+    result; if the same key arrives while the turn is still running, it joins
+    the turn, which is then not stopped (both source-derived).
   - Same key + different payload on a **stream** is **not a 409**. The stream
     opens with `200` (the admission happens inside it), sends the role chunk,
     and then a final chunk with `finish_reason: "error"`, zero `usage`,
@@ -287,8 +290,15 @@ substantially in v0.23: it is now **durable** and honored on **runs** too.
 - Same key + different payload → **`409 admission_conflict`**, on streams
   too: the key is checked **before** the SSE response opens (source-derived),
   unlike Chat.
-- Same key while the first attempt has **not settled** (still running, or its
-  outcome is unknown) → **`409 unknown_execution`**. The server never re-runs a
+- Same key while the first attempt is **still running** → the retry **joins that
+  turn** and returns its result (observed on v1.0.8; v0.23.6 has the same code).
+- Same key after a **dropped stream** → the **full answer**, whether the turn is
+  still running or has finished, with no second run (observed on v1.0.8, stream
+  to stream). It keeps the response id and replaces the stored `incomplete` body
+  with the `completed` one. The retried stream had only `response.created` and
+  `response.completed`, with no deltas.
+- Same key when the first attempt's outcome is **unknown** (e.g. the gateway
+  restarted mid-turn) → **`409 unknown_execution`**. The server never re-runs a
   request that may already have executed (source-derived).
 - A keyed response's `message` output item carries an `id` (`msg_…`); unkeyed
   ones don't (see Representation differences).
@@ -829,7 +839,8 @@ Before, the admitted turn kept running to the end (source-derived).
 - **Only Chat does this.** The same drop on a **Responses** stream left the turn
   running: it made its next model call and finished, although the server logged
   the disconnect and the stored response stayed `status: "incomplete"` with only
-  the `function_call` item and zero `usage`. Text streamed before the drop is
+  the `function_call` item and zero `usage`. (A keyed call can be repeated to
+  get the full answer; see Idempotency-Key.) Text streamed before the drop is
   kept, and a named `conversation` points at the incomplete response, since the
   name moves when the stream opens (both source-derived). A dropped **session
   chat** stream also ran to the end, and its full reply is in `/messages`.
@@ -1046,7 +1057,7 @@ but `/events` is `404` (see Session chat).
 
 | Field | Type | Req? | Notes |
 |-------|------|------|-------|
-| `input` | string \| array | required | The user prompt. An array of messages is accepted: the last item's `content` is the prompt and earlier items become history (source-derived). Missing → `400 "Missing 'input' field"`. |
+| `input` | string \| array | required | The user prompt. An array of messages is accepted: the last item's `content` is the prompt, and earlier items become history with only their `text` parts kept (source-derived). Missing → `400 "Missing 'input' field"`. |
 | `instructions` | string | optional | System directive over the agent prompt. Inherited from a `previous_response_id` chain when absent. |
 | `conversation_history` | array | optional | OpenAI-style messages, loaded into context. **Validated:** non-array → `400 "'conversation_history' must be an array of message objects"`; entry without `role`+`content` → `400 "conversation_history[i] must have 'role' and 'content' fields"`. Takes priority over `previous_response_id`. |
 | `previous_response_id` | string | optional | Loads a stored `/v1/responses` context. **Unknown id is silently ignored** (source-derived; contrast Responses, which `404`s). |

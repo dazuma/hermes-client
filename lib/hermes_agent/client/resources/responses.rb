@@ -97,10 +97,8 @@ module HermesAgent
         #     Reusing a key with a different payload raises {ConflictError}.
         #     Reuse a key only to retry the same request. Passing a key also
         #     makes the call retryable after a dropped connection or timeout
-        #     (see {Configuration#max_retries}). After a read timeout, though, the
-        #     first attempt is usually still running, and the server answers the
-        #     retry with a {ConflictError} whose {APIError#code} is
-        #     `unknown_execution` rather than a replay.
+        #     (see {Configuration#max_retries}). If the first attempt is still
+        #     running, the repeat call joins it and waits for its result.
         # @param extra [Hash] Additional request-body fields merged into the
         #     body as-is.
         # @return [Entities::Response] The response. Its
@@ -109,9 +107,9 @@ module HermesAgent
         #     {Entities::SessionHeaders#session_key} the echoed session key.
         # @raise [ConflictError] With {APIError#code} `admission_conflict` if
         #     `idempotency_key` was already used with a different payload, or
-        #     `unknown_execution` if it is reused before the first attempt
-        #     settled (the server won't re-run a request that may already have
-        #     executed).
+        #     `unknown_execution` if the server lost track of how the first
+        #     attempt ended, such as after a gateway restart (it won't re-run a
+        #     request that may already have executed).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def create(input:, previous_response_id: nil, conversation: nil,
@@ -141,10 +139,17 @@ module HermesAgent
         #
         # **Leaving the stream early doesn't stop the turn**, unlike
         # {Resources::Chat#stream_create}. If you `break` out of the block, or
-        # the connection drops, the turn runs on and its tools still execute,
-        # but the stored response stays `"incomplete"`, without the rest of the
-        # answer. Read the stream to its end if you need the answer or mean to
-        # chain another turn onto it.
+        # the connection drops, the turn runs on and its tools still execute.
+        #
+        # - **With an `idempotency_key`**, get the answer by repeating the same
+        #   call with the **same** key: it joins the turn, or replays it if it
+        #   has finished, under the same response id. A new key would run the
+        #   turn, and its tools, again. Take the text from the returned
+        #   {Entities::Response}, since the repeated stream may have no text
+        #   deltas.
+        # - **Without a key**, the stored response stays `"incomplete"`, without
+        #   the rest of the answer. Read the stream to its end if you need the
+        #   answer or mean to chain another turn onto it.
         #
         # **No approval hook** here either: see {#create}.
         #
@@ -180,11 +185,8 @@ module HermesAgent
         #     block is given, otherwise the {Stream}.
         # @raise [ConflictError] With {APIError#code} `admission_conflict` if
         #     `idempotency_key` was already used with a different payload, or
-        #     `unknown_execution` if it is reused before the first attempt
-        #     settled (the server won't re-run a request that may already have
-        #     executed). Either is raised
-        #     before any event, because the server checks the key before the
-        #     stream opens.
+        #     `unknown_execution` if the server lost track of how the first
+        #     attempt ended (see {#create}).
         # @raise [APIError] If the server returns another non-2xx response.
         #
         def stream_create(input:, previous_response_id: nil, conversation: nil,

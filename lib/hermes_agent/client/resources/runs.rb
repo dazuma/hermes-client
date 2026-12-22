@@ -45,8 +45,10 @@ module HermesAgent
         # a terminal status.
         #
         # @param input [String, Array<Hash>] The user prompt (required): a
-        #     string, or an array of messages whose content may have parts.
-        #     The server doesn't check audio parts against the model: a run
+        #     string, or an array of messages. The last message is the prompt,
+        #     and its content may have parts. Earlier messages become history
+        #     with only their text kept, so put images and audio in the last
+        #     one. The server doesn't check audio parts against the model: a run
         #     whose model can't take audio is accepted, and the agent never
         #     hears the clip.
         # @param instructions [String, nil] A system directive layered over the

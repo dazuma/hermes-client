@@ -170,10 +170,12 @@ module HermesAgent
         #     and vice versa (see {#create} for the full replay semantics). A
         #     replayed stream carries the whole text in a single content chunk
         #     and has no tool-progress events. Reusing a key with a different
-        #     payload raises {ConflictError} **mid-stream** (see below). **A
-        #     stream you leave early spends its key** on Hermes v1.0 or later:
-        #     the key then replays the cancelled result, with `finish_reason`
-        #     `"cancelled"`, so use a new key to run the turn again. Passing
+        #     payload raises {ConflictError} **mid-stream** (see below). **To
+        #     recover a turn whose stream you lost**, repeat the call with the
+        #     same key first: it replays however the turn ended, or joins a turn
+        #     that is still running. On Hermes v1.0 or later that is usually the
+        #     cancelled result. Only if its `finish_reason` is `"cancelled"` do
+        #     you need a new key, to run the turn again. Passing
         #     a key also makes the call retryable after a dropped connection or
         #     timeout, until the stream opens (see {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the

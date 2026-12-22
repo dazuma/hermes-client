@@ -526,19 +526,24 @@ Notes:
   - The client does not try to detect chat/Responses replays.
   - **Conflicts** raise `ConflictError`, read with `#code`: `admission_conflict`
     (key reused with a different payload) on chat and Responses —
-    mid-stream on `chat.stream_create` (see Errors); `unknown_execution` (key
-    reused before the first attempt settled) on Responses, raised before any
-    event on `stream_create`; `idempotency_key_conflict` on `runs.create`.
+    mid-stream on `chat.stream_create` (see Errors); `unknown_execution` (the
+    server lost track of how the first attempt ended) on Responses;
+    `idempotency_key_conflict` on `runs.create`. A key reused while the first
+    attempt is still running is not a conflict: the call joins that turn.
   - `Conversation` needs no special handling: a retried turn replays in both
     modes and the replayed response has the original `id`, so
     `last_response_id` ends up as after the first success. Reuse a key only to
     retry the same turn.
-  - **A chat stream left early spends its key** (v1.0): the server cancels the
-    turn, and the key then replays the cancelled result, so running the turn
-    again takes a **new key**. YARD on `chat.stream_create` says so. The
-    automatic retry could in principle hit this too, if an attempt fails before
-    the response status arrives and the server cancels the turn before the
-    retry joins it. That is untested, and the client doesn't guard against it.
+  - **To recover a turn whose stream was lost, repeat the call with the same key
+    first**, on chat and Responses alike: it joins the running turn or replays how
+    it ended.
+    A Responses turn gives its full answer this way. A v1.0 chat turn has usually
+    been cancelled, and only a `"cancelled"` replay calls for a **new key**,
+    since a new key always runs the turn's tools again. YARD on both
+    `stream_create`s says so. The automatic retry could in principle get a
+    cancelled chat replay too, if an attempt fails before the response status
+    arrives and the server cancels the turn before the retry joins it. That is
+    untested, and the client doesn't guard against it.
 - The server advertises **session-continuity headers** in `/v1/capabilities`:
   `X-Hermes-Session-ID` (`session_continuity_header`) and `X-Hermes-Session-Key`
   (`session_key_header`). Observed behavior (probed against `hermes-test`):
@@ -590,9 +595,8 @@ rate_limit_exceeded` with `Retry-After: 1`, other session-authority `503`s with
   and there is no per-endpoint allowlist. Everything else — keyless creates,
   run controls, jobs `create`/`run`/`pause`/`resume` — is unsafe. **The client
   does not generate keys**: keys are durable (no documented TTL on
-  chat/Responses), a keyed Responses `message` item changes shape, and a
-  timeout retry on Responses can get `409 unknown_execution` while the first
-  attempt is still running. Revisit only if callers ask.
+  chat/Responses), and a keyed Responses `message` item changes shape. Revisit
+  only if callers ask.
 - **Streams.** `stream_post` / `stream_get` retry under the same rules, but
   only until the response status arrives (a `429`/`503` status, or a transport
   failure before the status line). Once the status is 2xx and the body
@@ -650,7 +654,8 @@ client.chat.stream_create(messages:, model:, provider:, model_options:,
   on. The client doesn't even these out; YARD on each method says what is left
   afterwards. A `Conversation` doesn't capture an abandoned turn's id, so its two
   modes differ: by id, the next turn chains onto the turn before; by name, the
-  server chains it onto the incomplete response. Wire detail:
+  server chains it onto the incomplete response. Repeating a keyed call recovers
+  the turn (see Client construction → `idempotency_key:`). Wire detail:
   [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions ›
   Disconnecting stops the turn.
 - **Unanswerable approvals.** `chat.create`, both Responses creates and

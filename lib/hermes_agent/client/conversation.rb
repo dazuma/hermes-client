@@ -91,8 +91,8 @@ module HermesAgent
       #     {#last_response_id}.
       # @raise [ConflictError] With {APIError#code} `admission_conflict` if
       #     `idempotency_key` was already used with a different payload, or
-      #     `unknown_execution` if it is reused before the first attempt
-      #     settled.
+      #     `unknown_execution` if the server lost track of how the first
+      #     attempt ended (see {Resources::Responses#create}).
       # @raise [APIError] If the server returns another non-2xx response.
       #
       def create(input:, model: nil, provider: nil, model_options: nil, session_key: nil, idempotency_key: nil,
@@ -118,7 +118,9 @@ module HermesAgent
       # (see {Resources::Responses#stream_create}), and {#last_response_id}
       # still names the turn before. When tracking by id, the next turn then
       # chains onto that earlier turn, as if this one never happened. In a
-      # named conversation, it chains onto the incomplete response.
+      # named conversation, it chains onto the incomplete response. If you
+      # passed an `idempotency_key`, repeating the call with the same key before
+      # the next turn recovers the full response and captures its id.
       #
       # @param input [String, Array<Hash>] The turn's input.
       # @param model [String, nil] A model to use for this turn (see
@@ -144,8 +146,8 @@ module HermesAgent
       #     is given, otherwise the {Stream}.
       # @raise [ConflictError] With {APIError#code} `admission_conflict` if
       #     `idempotency_key` was already used with a different payload, or
-      #     `unknown_execution` if it is reused before the first attempt
-      #     settled. Either is raised before any event.
+      #     `unknown_execution` if the server lost track of how the first
+      #     attempt ended (see {Resources::Responses#create}).
       # @raise [APIError] If the server returns another non-2xx response.
       #
       def stream_create(input:, model: nil, provider: nil, model_options: nil, session_key: nil,
