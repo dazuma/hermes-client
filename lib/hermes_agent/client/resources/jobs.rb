@@ -68,6 +68,14 @@ module HermesAgent
         # - a cron expression (`"0 9 * * *"`) or a natural recurring form
         #   (`"every monday 9am"`, `"weekdays at 9am"`).
         #
+        # **Give an absolute timestamp an explicit offset**
+        # (`"2027-06-01T09:00:00-07:00"`). Without one, its meaning depends on
+        # the server: Hermes v1.0 reads it in the job's `timezone`, or in the
+        # server's configured zone if the job has none, while v0.23 always uses
+        # the server's zone. On either version, a server that falls back to its
+        # own zone but has none configured applies today's UTC offset, so a time
+        # on the other side of a daylight-saving change is an hour off.
+        #
         # The override slots (`model`, `provider`,
         # `base_url`, `workdir`, `context_from`) and the script slots (`script`,
         # `no_agent`) are **not** writable via this API and so are not
@@ -85,7 +93,8 @@ module HermesAgent
         #     `nil`.
         # @param timezone [String, nil] An IANA timezone (e.g.
         #     `"America/New_York"`) in which cron schedules compute the next run.
-        #     Omitted when `nil`.
+        #     Hermes v1.0 also reads a `schedule` timestamp without an offset in
+        #     it. Omitted when `nil`.
         # @param paused [Boolean, nil] Whether to create the job already paused.
         #     Omitted only when `nil`, so an explicit `false` is sent.
         # @param paused_reason [String, nil] The reason recorded for a job
@@ -136,13 +145,14 @@ module HermesAgent
         #
         # @param job_id [String] The job id (12 hex characters).
         # @param name [String, nil] A new name. Omitted when `nil`.
-        # @param schedule [String, nil] A new schedule string (re-parsed).
-        #     Omitted when `nil`.
+        # @param schedule [String, nil] A new schedule string (re-parsed). Give
+        #     an absolute timestamp an explicit offset (see {#create}). Omitted
+        #     when `nil`.
         # @param prompt [String, nil] A new prompt. Omitted when `nil`.
         # @param repeat [Integer, nil] A new run cap. Omitted when `nil`.
         # @param deliver [String, nil] A new delivery target. Omitted when `nil`.
         # @param skills [Array<String>, nil] New skill names. Omitted when `nil`.
-        # @param timezone [String, nil] A new IANA timezone for cron schedules.
+        # @param timezone [String, nil] A new IANA timezone (see {#create}).
         #     Omitted when `nil`.
         # @param extra [Hash] Additional request-body fields merged in as-is
         #     (e.g. `enabled:` or `skill:`, which the server also accepts here).

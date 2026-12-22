@@ -81,7 +81,8 @@ lib/hermes_agent/client/
   honored only when the server enables `direct_model_requests`, otherwise
   ignored); `provider` selects a configured provider for the turn;
   `model_options` (documented keys `reasoning`, `reasoning_effort`,
-  `service_tier`, `fast`) is passed through verbatim
+  `service_tier`, `fast`) is passed through verbatim, so new values such as
+  v1.0's `persistent` effort need no client change
   ([`hermes-api-server.md`](hermes-api-server.md) → Chat Completions request).
   `metadata` is not modeled; it stays reachable through `**extra`.
 
@@ -391,7 +392,8 @@ endpoint's streaming notes). `Stream` is told how to **classify** and how to
       from inside the stream block, on the same client (this relies on
       streams using their own connection; see Transport). The answer works
       only while the turn is live; afterwards it is `409 not_found`.
-      Non-streaming chat has no approval hook. Wire shapes:
+      Non-streaming chat has no approval hook (see Unanswerable approvals
+      under `client.chat`). Wire shapes:
       [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions.
     - **`StreamStatus`** (own file `stream_status.rb`, shared by chat and
       Responses): readers `kind` (open set: `lifecycle`, `compacted`, …) and
@@ -524,10 +526,11 @@ Notes:
   `chat.stream_create`, `responses.create`, `responses.stream_create`,
   `runs.create`, and `Conversation#create` / `#stream_create` (passed straight
   through). **No other methods:** jobs mutations ignore the header, and run
-  controls take no key. The client does no validation of the key (the server's
-  `400 invalid_idempotency_key` raises `BadRequestError`) and **never generates
-  keys**. Passing one also makes the call retryable after a transport failure
-  (see Retries). Replay semantics (wire facts:
+  controls take no key. The client does no validation of the key and **never
+  generates keys**. Of the server's endpoints only `/v1/runs` validates one
+  (`400 invalid_idempotency_key` → `BadRequestError`). Passing one also makes
+  the call retryable after a transport failure (see Retries). Replay semantics
+  (wire facts:
   [`hermes-api-server.md`](hermes-api-server.md) → Idempotency-Key):
   - Keys are **durable** server-side (they survive a restart). No TTL is
     documented for chat or Responses; runs keep keys for 24 h
@@ -545,13 +548,24 @@ Notes:
   - The client does not try to detect chat/Responses replays.
   - **Conflicts** raise `ConflictError`, read with `#code`: `admission_conflict`
     (key reused with a different payload) on chat and Responses —
-    mid-stream on `chat.stream_create` (see Errors); `unknown_execution` (key
-    reused before the first attempt settled) on Responses, raised before any
-    event on `stream_create`; `idempotency_key_conflict` on `runs.create`.
+    mid-stream on `chat.stream_create` (see Errors); `unknown_execution` (the
+    server lost track of how the first attempt ended) on Responses;
+    `idempotency_key_conflict` on `runs.create`. A key reused while the first
+    attempt is still running is not a conflict: the call joins that turn.
   - `Conversation` needs no special handling: a retried turn replays in both
     modes and the replayed response has the original `id`, so
     `last_response_id` ends up as after the first success. Reuse a key only to
     retry the same turn.
+  - **To recover a turn whose stream was lost, repeat the call with the same key
+    first**, on chat and Responses alike: it joins the running turn or replays how
+    it ended.
+    A Responses turn gives its full answer this way. A v1.0 chat turn has usually
+    been cancelled, and only a `"cancelled"` replay calls for a **new key**,
+    since a new key always runs the turn's tools again. YARD on both
+    `stream_create`s says so. The automatic retry could in principle get a
+    cancelled chat replay too, if an attempt fails before the response status
+    arrives and the server cancels the turn before the retry joins it. That is
+    untested, and the client doesn't guard against it.
 - The server advertises **session-continuity headers** in `/v1/capabilities`:
   `X-Hermes-Session-ID` (`session_continuity_header`) and `X-Hermes-Session-Key`
   (`session_key_header`). Observed behavior (probed against `hermes-test`):
@@ -603,9 +617,8 @@ rate_limit_exceeded` with `Retry-After: 1`, other session-authority `503`s with
   and there is no per-endpoint allowlist. Everything else — keyless creates,
   run controls, jobs `create`/`run`/`pause`/`resume` — is unsafe. **The client
   does not generate keys**: keys are durable (no documented TTL on
-  chat/Responses), a keyed Responses `message` item changes shape, and a
-  timeout retry on Responses can get `409 unknown_execution` while the first
-  attempt is still running. Revisit only if callers ask.
+  chat/Responses), and a keyed Responses `message` item changes shape. Revisit
+  only if callers ask.
 - **Streams.** `stream_post` / `stream_get` retry under the same rules, but
   only until the response status arrives (a `429`/`503` status, or a transport
   failure before the status line). Once the status is 2xx and the body
@@ -654,7 +667,23 @@ client.chat.stream_create(messages:, model:, provider:, model_options:,
 ```
 
 - `messages` is the OpenAI-style array; content may include `image_url` parts for
-  inline images.
+  inline images, and on v1.0 `input_audio` parts. The client passes parts
+  through unchecked. YARD states what each surface does with audio: Chat and
+  Responses take it only on a model with native audio, session chat always
+  refuses it, and runs don't check.
+- **Leaving a stream early** (`break`, or a drop) has a different effect on each
+  surface: on v1.0 a chat turn stops, while Responses and session chat turns run
+  on. The client doesn't even these out; YARD on each method says what is left
+  afterwards. A `Conversation` doesn't capture an abandoned turn's id, so its two
+  modes differ: by id, the next turn chains onto the turn before; by name, the
+  server chains it onto the incomplete response. Repeating a keyed call recovers
+  the turn (see Client construction → `idempotency_key:`). Wire detail:
+  [`hermes-api-server.md`](hermes-api-server.md) → Chat Completions ›
+  Disconnecting stops the turn.
+- **Unanswerable approvals.** `chat.create`, both Responses creates and
+  `sessions.chat` have no approval hook. v1.0 settles a gated command at once
+  from the server's `approvals.unattended_mode`; v0.23 can wait out the approval
+  timeout. YARD on each says so.
 - `session_id:` / `session_key:` are optional; when given they are sent as the
   `X-Hermes-Session-ID` / `X-Hermes-Session-Key` request headers — chat is the
   only endpoint that honors the session **id** on the request
@@ -999,6 +1028,11 @@ so `Jobs` carries its own prefix. Full request/entity/lifecycle/error wire detai
   and `skill`; those stay reachable through `**extra` rather than named params.
   The server rejects a job with nothing to run (no `prompt`, script, or skills)
   with a `400`.
+- **Offset-less timestamps are documented, not fixed up.** What the server makes
+  of a `schedule` such as `"2027-06-01T09:00:00"` depends on its version and
+  configured zone ([`hermes-api-server.md`](hermes-api-server.md) → Schedule
+  object). YARD on `create` tells callers to send an explicit offset; the client
+  doesn't parse the string.
 - **`include_disabled:`** on `list` → the undocumented `?include_disabled=true`
   query param (default excludes disabled jobs, that is paused **or completed**
   ones).
@@ -1318,9 +1352,9 @@ wrapping, `name_key:`). Readers:
   with `client.runs.stop(event.run_id)`; after a drop, poll
   `client.runs.get(run_id)` or read `sessions.transcript`, because the stream
   is **not resumable** (`runs.stream_events` on its `run_id` is a `404`).
-  Clarify prompts never reach this stream. YARD on sync `chat` warns that it
-  has **no approval hook**: a gated command parks until the approval timeout
-  and fails closed.
+  Clarify prompts never reach this stream. Leaving the stream early doesn't stop
+  the turn. YARD on sync `chat` warns that it has **no approval hook** (see
+  `client.chat` › Unanswerable approvals).
 
 **Testing.** Integration (cheap prompts, see the cost discipline): a sync
 turn; a streamed text turn; a streamed "run 'date'" tool turn; a streamed
@@ -1567,8 +1601,7 @@ findings now live in the resource sections above and in
   (`require_model_lock`, `model_options`) or session chat's per-turn fields.
 - **Session-chat turn control is partly unverified.** `runs.stop` on a
   session-chat stream's `run_id` should apply (source-derived) but is not
-  probed or tested, and whether dropping the stream stops the turn is
-  unknown. The stream can't be resumed; callers poll `runs.get` or read the
-  transcript instead.
+  probed or tested. Dropping the stream doesn't stop the turn. The stream can't
+  be resumed; callers poll `runs.get` or read the transcript instead.
 - Field mappings remain **best-effort pre-1.0**; `#to_h` / `#[]` and `**extra`
   are the escape hatches as the API surface firms up.

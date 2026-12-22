@@ -6,7 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This gem is under active development (pre-1.0). It is **complete for Hermes
 v0.23**, the minimum supported server (verified against v0.23.6 and
-v1.0.8, though not all v1.0 additions are wrapped). All planned resources are
+v1.0.8), and wraps the main v1.0 additions. On v0.23, new fields read as `nil`
+and `Page#next_page` falls back to offsets, but `sessions.transcript_message`
+always raises `NotFoundError` and an explicit `before_cursor:` is ignored.
+All planned resources are
 implemented: `health`, `capabilities`, `models`, `chat`, `responses`, `runs`,
 `jobs`, `skills`, `toolsets`, `model_catalog`, and `sessions`, with streaming
 where the server offers it.

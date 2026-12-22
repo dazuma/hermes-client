@@ -45,9 +45,19 @@ module HermesAgent
         ##
         # Create a chat completion.
         #
+        # **No approval hook.** A command the server gates for approval can't
+        # be answered here. Hermes v1.0 settles it at once from its
+        # `approvals.unattended_mode` setting (`deny` by default), and the turn
+        # goes on; on v0.23 the turn can wait out the approval timeout. Use
+        # {#stream_create} to answer approvals.
+        #
         # @param messages [Array<Hash>] The OpenAI-style message array. Each
         #     message is a hash such as `{role: "user", content: "…"}`;
-        #     content may include `image_url` parts for inline images.
+        #     content may include `image_url` parts for inline images. On
+        #     Hermes v1.0 or later, a user message may also include
+        #     `input_audio` parts, if the model that runs the turn takes audio
+        #     natively; otherwise they raise {BadRequestError}
+        #     (`unsupported_content_type`).
         # @param model [String, nil] Selects a configured `model_routes` alias for
         #     this turn. A bare model name is honored only when the server enables
         #     `direct_model_requests`; otherwise it is ignored and the server's
@@ -56,7 +66,9 @@ module HermesAgent
         #     turn. Omitted from the request when `nil`.
         # @param model_options [Hash, nil] Per-turn model options, passed through
         #     verbatim. Documented keys: `reasoning`, `reasoning_effort`,
-        #     `service_tier`, and `fast`. Omitted from the request when `nil`.
+        #     `service_tier`, and `fast`. The server ignores an unknown
+        #     effort. The `"persistent"` effort needs Hermes v1.0 and a model
+        #     that offers it. Omitted from the request when `nil`.
         # @param session_id [String, nil] A session id to continue, sent as the
         #     `X-Hermes-Session-ID` request header. When omitted, the server
         #     generates a fresh one (returned on {Entities::SessionHeaders#session_id}).
@@ -135,6 +147,11 @@ module HermesAgent
         # {Entities::ChatCompletion#hermes}, {Entities::ChatCompletion#error},
         # and the choice's `finish_reason` (anything but `"stop"`).
         #
+        # **Leaving the stream early stops the turn** on Hermes v1.0 or later.
+        # If you `break` out of the block, or the connection drops, the server
+        # stops the turn once it notices, which can take about 10 seconds. On
+        # v0.23 the turn runs on to its end.
+        #
         # @param messages [Array<Hash>] The OpenAI-style message array (see
         #     {#create}).
         # @param model [String, nil] A model to use for this turn (see
@@ -153,7 +170,12 @@ module HermesAgent
         #     and vice versa (see {#create} for the full replay semantics). A
         #     replayed stream carries the whole text in a single content chunk
         #     and has no tool-progress events. Reusing a key with a different
-        #     payload raises {ConflictError} **mid-stream** (see below). Passing
+        #     payload raises {ConflictError} **mid-stream** (see below). **To
+        #     recover a turn whose stream you lost**, repeat the call with the
+        #     same key first: it replays however the turn ended, or joins a turn
+        #     that is still running. On Hermes v1.0 or later that is usually the
+        #     cancelled result. Only if its `finish_reason` is `"cancelled"` do
+        #     you need a new key, to run the turn again. Passing
         #     a key also makes the call retryable after a dropped connection or
         #     timeout, until the stream opens (see {Configuration#max_retries}).
         # @param extra [Hash] Additional request-body fields merged into the
