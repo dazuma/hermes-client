@@ -1,5 +1,11 @@
 # Release History
 
+### v0.3.0 / 2026-12-23
+
+* ADDED: Add transcript cursors, tool previews, and single-message reads
+* ADDED: Add readers for the Hermes v1.0 entity fields
+* DOCS: Document Hermes v1.0 turn behavior
+
 ### v0.2.0 / 2026-12-21
 
 Numerous updates to bring the client in line with hermes 0.23.
